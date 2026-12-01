@@ -24,7 +24,7 @@ class MuxBackgroundService : Service() {
     }
 
     private val lock = Any()
-    private var child: Process? = null
+    private var child: java.lang.Process? = null
     private var wakeLock: PowerManager.WakeLock? = null
     @Volatile private var stopping = false
 
@@ -53,7 +53,7 @@ class MuxBackgroundService : Service() {
 
     private fun runEngine() {
         var sessionTemp: File? = null
-        var engineProcess: Process? = null
+        var engineProcess: java.lang.Process? = null
         try {
             val engine = File(filesDir, "engine").apply { mkdirs() }
             val data = File(filesDir, "data").apply { mkdirs() }
