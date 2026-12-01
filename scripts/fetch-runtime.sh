@@ -31,7 +31,7 @@ download() {
     -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false
   )
   apt-get "${aptopts[@]}" -o APT::Update::Error-Mode=any update
-  apt-get "${aptopts[@]}" -y --download-only --no-install-recommends install nodejs-lts ffmpeg ca-certificates
+  apt-get "${aptopts[@]}" -y --download-only --no-install-recommends install nodejs-lts ffmpeg libcurl ca-certificates
   mkdir -p "$dir/root"
   local notices="$PWD/app/src/main/assets/termux-notices/$abi"
   mkdir -p "$notices"
