@@ -1037,7 +1037,7 @@ function mediaInput(source, offset) {
   ] : [];
   return [...inputOptions(1000000, 1000000, remote ? 15000000 : 10000000), ...reconnect,
     ...tlsInputOptions(source.url), ...ffHeaders(source.headers), '-fflags', '+genpts',
-    '-ss', offset.toFixed(3), '-thread_queue_size', '1024', '-i', source.url];
+    '-ss', offset.toFixed(3), '-i', source.url];
 }
 
 async function prepareAudio(job, audio) {
