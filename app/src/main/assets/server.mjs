@@ -21,7 +21,7 @@ const rememberChild = child => {
   return child;
 };
 const mediaEnv = { ...process.env };
-for (const name of ['SSL_CERT_FILE', 'CURL_CA_BUNDLE', 'NODE_EXTRA_CA_CERTS', 'TMPDIR']) {
+for (const name of ['LD_LIBRARY_PATH', 'SSL_CERT_FILE', 'CURL_CA_BUNDLE', 'NODE_EXTRA_CA_CERTS', 'TMPDIR']) {
   if (process.env[name]) mediaEnv[name] = process.env[name];
 }
 const spawn = (file, args, options) => {
@@ -74,9 +74,16 @@ try {
   if (error.code !== 'ENOENT') throw error;
   await writeFile(stateFile, JSON.stringify(config, null, 2), { mode: 0o600, flag: 'wx' });
 }
-const toolsReady = Promise.all([ffprobe, ffmpeg].map(binary =>
-  exec(binary, ['-version'], { timeout: 5000, windowsHide: true })
-)).then(() => true, () => false);
+const toolsReady = Promise.all([['ffprobe', ffprobe], ['ffmpeg', ffmpeg]].map(async ([name, binary]) => {
+  try {
+    const { stdout } = await exec(binary, ['-version'], { timeout: 5000, windowsHide: true });
+    mediaLog(name, stdout.split(/\r?\n/, 1)[0]);
+    return true;
+  } catch (error) {
+    mediaLog(name, error.stderr || failureReason(error));
+    return false;
+  }
+})).then(results => results.every(Boolean));
 const manifest = {
   id: 'local.meustreammux', version: '1.4.0', name: 'MeuStreamMux',
   description: 'Uma opção de reprodução com áudio em português.',
@@ -1053,6 +1060,7 @@ async function prepareAudio(job, audio) {
   { signal: job.controller.signal, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   createInterface({ input: child.stderr }).on('line', line => mediaLog('ffmpeg áudio', line));
   const capture = { path, ended: false, error: null };
+  console.log('[play] extração de áudio iniciada');
   job.localAudio.set(key, capture);
   capture.ready = new Promise((resolve, reject) => {
     const initialBufferTimeout = setTimeout(() => {
@@ -1068,7 +1076,7 @@ async function prepareAudio(job, audio) {
       }
     });
     capture.done = new Promise(done => {
-      child.once('error', error => { capture.error = error; });
+      child.once('error', error => { capture.error = error; mediaLog('ffmpeg áudio', error.code || error.name); });
       child.once('close', async (code, signal) => {
         clearTimeout(initialBufferTimeout);
         try {
@@ -1163,6 +1171,8 @@ async function mux(job, combination, generation) {
   if (job.cancelled) return false;
   const prefix = 'part-' + (job.generationBase + generation) + '-';
   const list = join(job.directory, 'run-' + generation + '.m3u8');
+  console.log('[play] mux %s/%s tentativa %d: %s, início em %s s', job.type, job.id, generation + 1,
+    sameInput ? 'arquivo único' : 'áudio por pipe', offset.toFixed(2));
   const child = spawn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-xerror', '-nostdin',
     ...inputs,
     '-map', '0:' + video.track.index, '-map', sameInput ? '0:' + audio.track.index : '1:a:0',
@@ -1188,7 +1198,11 @@ async function mux(job, combination, generation) {
   let exitCode;
   const finished = new Promise(resolve => {
     child.once('error', error => { mediaLog('ffmpeg HLS', error.code || error.name); exitCode = -1; resolve(); });
-    child.once('close', code => { exitCode = code; resolve(); });
+    child.once('close', (code, signal) => {
+      console.log('[ffmpeg HLS] tentativa %d terminou (código %s, sinal %s)', generation + 1, code, signal || '-');
+      exitCode = code;
+      resolve();
+    });
   });
   let imported = 0;
   const pending = [];
@@ -1241,6 +1255,7 @@ async function mux(job, combination, generation) {
     if (exitCode === undefined) child.kill();
     await finished;
     if (startupTimedOut) {
+      console.warn('[hls] tentativa %d sem buffer inicial em %d ms', generation + 1, startupLimit);
       if (!job.controller.signal.aborted && startupLimit === 10000) {
         quarantine(video.source.url, '4K sem dois segmentos HLS em 10 s');
       }
@@ -1686,15 +1701,25 @@ const server = http.createServer(async (req, res) => {
       if (!job.started) {
         if (activeJobs >= 2) return json(res, 503, { error: 'Há duas reproduções em andamento.' });
         job.started = true;
-        start(job).catch(() => { job.ended = true; });
+        console.log('[hls] GET playlist %s/%s', job.type, job.id);
+        start(job).catch(error => {
+          mediaLog('hls', 'Falha ao iniciar: ' + (error.code || error.name) + ' ' + error.message);
+          job.ended = true;
+        });
       }
       const deadline = Date.now() + 24000;
       while (!job.ready && !job.ended && !res.destroyed && Date.now() < deadline) await pause(200);
       if (res.destroyed) return;
       if (!job.ready && !job.ended) res.setHeader('Retry-After', '2');
-      if (!job.ready) return json(res, job.ended ? 502 : 503, { error: 'Nenhuma combinação iniciou a reprodução.' });
+      if (!job.ready) {
+        const status = job.ended ? 502 : 503;
+        console.warn('[hls] %s/%s HTTP %d: playlist sem segmentos suficientes; %d publicados',
+          job.type, job.id, status, job.files.size);
+        return json(res, status, { error: 'Nenhuma combinação iniciou a reprodução.' });
+      }
       if (job.ended && !job.completed && !job.exhaustedWithoutProgress) {
         if (req.method === 'GET') job.endSent = true;
+        console.warn('[hls] %s/%s HTTP 502: mux incompleto após %s s', job.type, job.id, job.seconds.toFixed(2));
         return json(res, 502, { error: 'A reprodução foi interrompida antes do fim.' });
       }
       const playlist = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:' + job.target,

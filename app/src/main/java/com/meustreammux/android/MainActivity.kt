@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private lateinit var config: Button
     private lateinit var web: WebView
     private lateinit var logs: TextView
+    private lateinit var logScroll: ScrollView
 
     private val poll = object : Runnable {
         override fun run() {
@@ -76,13 +77,26 @@ class MainActivity : Activity() {
                 config.text = "Ocultar configurações"
             }
         }
-        controls.addView(label("Últimos Logs do Servidor", 16))
+        val logHeader = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+        logHeader.addView(label("Últimos Logs do Servidor", 16), LinearLayout.LayoutParams(0, -2, 1f))
+        logHeader.addView(Button(this).apply {
+            text = "Copiar Logs"
+            isAllCaps = false
+            setOnClickListener { copyLogs() }
+        })
+        controls.addView(logHeader)
         logs = label("", 12).apply {
             typeface = android.graphics.Typeface.MONOSPACE
-            setBackgroundColor(Color.rgb(17, 24, 39))
             setPadding(dp(10), dp(8), dp(10), dp(8))
         }
-        controls.addView(logs)
+        logScroll = ScrollView(this).apply {
+            setBackgroundColor(Color.rgb(17, 24, 39))
+            isFillViewport = true
+            isFocusable = true
+            isNestedScrollingEnabled = true
+            addView(logs)
+        }
+        controls.addView(logScroll, LinearLayout.LayoutParams(-1, dp(200)))
         web = WebView(this).apply {
             visibility = View.GONE
             settings.javaScriptEnabled = true
@@ -132,7 +146,13 @@ class MainActivity : Activity() {
 
     private fun render(links: JSONObject?) {
         val text = MuxBackgroundService.lastLogs().ifBlank { "Nenhum registro nesta sessão." }
-        if (logs.text.toString() != text) logs.text = text
+        if (logs.text.toString() != text) {
+            val follow = !logScroll.canScrollVertically(1)
+            logs.text = text
+            if (follow) logScroll.post {
+                logScroll.scrollTo(0, (logs.height - logScroll.height).coerceAtLeast(0))
+            }
+        }
         localLink = links?.optString("local")?.takeIf { it.isNotEmpty() }
         lanLink = links?.optString("lan")?.takeIf { value ->
             val host = Uri.parse(value).host.orEmpty()
@@ -172,6 +192,17 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Este aparelho não disponibiliza essa opção.", Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    private fun copyLogs() {
+        val value = MuxBackgroundService.lastLogs()
+        if (value.isBlank()) {
+            Toast.makeText(this, "Nenhum log para copiar", Toast.LENGTH_SHORT).show()
+            return
+        }
+        getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText("Logs MeuStreamMux", value))
+        Toast.makeText(this, "Logs copiados", Toast.LENGTH_SHORT).show()
     }
 
     private fun copy(value: String?) {

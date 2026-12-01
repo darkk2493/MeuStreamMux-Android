@@ -16,7 +16,8 @@ class MuxBackgroundService : Service() {
     companion object {
         private val recentLogs = ArrayDeque<String>()
         private val logLock = Any()
-        fun lastLogs(): String = synchronized(logLock) { recentLogs.takeLast(12).joinToString("\n") }
+        private const val LOG_LIMIT = 40
+        fun lastLogs(): String = synchronized(logLock) { recentLogs.joinToString("\n") }
 
         private fun recordLog(line: String) {
             if (line.isBlank() || line.contains(" JSON: ")) return
@@ -25,7 +26,7 @@ class MuxBackgroundService : Service() {
                 .replace(Regex("(?i)\\b(?:authorization|cookie|proxy-authorization|set-cookie)\\s*:.*"), "[cabeçalho privado]")
                 .replace(Regex("(?i)\\b(?:token|api[_-]?key|password|secret|signature|username)=[^&\\s]+"), "[credencial]")
             synchronized(logLock) {
-                if (recentLogs.size >= 60) recentLogs.removeFirst()
+                if (recentLogs.size >= LOG_LIMIT) recentLogs.removeFirst()
                 recentLogs.addLast(safe.take(400))
             }
         }
@@ -81,6 +82,9 @@ class MuxBackgroundService : Service() {
                 Files.createTempDirectory(cacheDir.toPath(), "mux-hls-").toFile().also { activeTemp.add(it) }
             }
             sessionTemp = temp
+            val marker = Files.createTempFile(temp.toPath(), "write-test-", ".tmp")
+            Files.delete(marker)
+            recordLog("Diretório temporário HLS gravável.")
             for (name in listOf("server.mjs", "configure.html", "logo.svg")) {
                 assets.open(name).use { input ->
                     File(engine, name).outputStream().use { input.copyTo(it) }
@@ -117,7 +121,7 @@ class MuxBackgroundService : Service() {
                 builder.start().also { child = it }
             }
             engineProcess = process
-            // Drain stdout so the child never blocks. URLs and tokens stay out of logcat.
+            // redirectErrorStream(true) combines stdout and stderr into this pipe.
             var listening = false
             process.inputStream.bufferedReader().useLines { lines ->
                 lines.forEach {
