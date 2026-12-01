@@ -1,0 +1,58 @@
+name: Build Android APK
+on:
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: ABI do APK
+        type: choice
+        options:
+          - arm64-v8a
+          - universal
+        default: arm64-v8a
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      MUX_ARCHITECTURE: ${{ inputs.architecture }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Install ELF tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y patchelf binutils
+      - name: Fetch signed Termux packages and package the runtime
+        run: bash scripts/fetch-runtime.sh "$MUX_ARCHITECTURE"
+      - name: Assemble and verify APK
+        run: |
+          gradle --no-daemon :app:assembleDebug "-PmuxAbi=$MUX_ARCHITECTURE"
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          unzip -Z1 "$apk" > "${RUNNER_TEMP}/mux-apk-entries.txt"
+          abis=(arm64-v8a)
+          if [[ "$MUX_ARCHITECTURE" == universal ]]; then abis+=(armeabi-v7a); fi
+          for abi in "${abis[@]}"; do
+            for elf in app/src/main/jniLibs/"$abi"/*.so; do
+              grep -Fx "lib/$abi/${elf##*/}" "${RUNNER_TEMP}/mux-apk-entries.txt"
+            done
+            for binary in libnode.so libffmpeg.so libffprobe.so; do
+              grep -Fx "lib/$abi/$binary" "${RUNNER_TEMP}/mux-apk-entries.txt"
+            done
+          done
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$apk"
+          cp "$apk" MeuStreamMux-Android-1.4.0-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MeuStreamMux-Android-1.4.0-${{ inputs.architecture }}
+          path: MeuStreamMux-Android-1.4.0-debug.apk
+          if-no-files-found: error
