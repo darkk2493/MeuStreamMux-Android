@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeuStreamMux</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:dark;font:14px/1.5 system-ui,sans-serif;background:#090b10;color:#edf2ff;--border:#1e2638;--muted:#a5b2ca;--accent:#38bdf8;--blue:#2563eb}
+*{box-sizing:border-box}body{margin:0;padding:36px 14px}main{width:100%;max-width:560px;margin:auto;padding:clamp(18px,5vw,32px);background:#111520;border:1px solid var(--border);border-radius:22px;box-shadow:0 18px 60px #0005}
+header,.section-head,.source-head,.key-row,.actions{display:flex;align-items:center;gap:10px;justify-content:space-between}
+h1,h2,p{margin:0}h1{font-size:clamp(24px,6vw,32px);letter-spacing:-.055em;line-height:1.2}h2{font-size:16px;letter-spacing:-.02em}
+.status{color:#86efac;background:#14261f;border:1px solid #254333;padding:4px 9px;border-radius:50px;font-size:11px;white-space:nowrap;font-weight:680}.status[data-online="false"]{color:var(--muted);background:#171d2a;border-color:var(--border)}
+section,footer{margin-top:22px;padding-top:20px;border-top:1px solid var(--border)}.section-head{margin-bottom:12px}.hint{color:var(--muted);font-size:12px;margin-top:6px}
+button,input,select{font:inherit}input,select{display:block;width:100%;min-width:0;padding:9px 10px;min-height:38px;background:#0b101a;color:inherit;border:1px solid #273149;border-radius:8px}input::placeholder{color:#8190ad}
+label{display:block;font-weight:630;margin-bottom:4px}.key-row input{flex:1}.key-row button{flex:0 0 auto}
+button{cursor:pointer;min-height:36px;padding:6px 11px;color:inherit;background:#182136;border:1px solid #2a3856;border-radius:8px;font-weight:650}button:disabled{cursor:default;opacity:.55}button:hover:not(:disabled){filter:brightness(1.18)}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.subtle{background:transparent;border-color:transparent;color:var(--muted);padding:4px 6px}.add{margin-top:11px;color:var(--accent);border-color:#21486b;background:#112239}.primary{background:var(--blue);border-color:var(--blue);color:white}
+.source{position:relative;padding:9px 11px;border:1px solid var(--border);border-radius:10px;background:#0e131e}.source+.source{margin-top:7px}.source-head{margin-bottom:5px}.source-head label{margin:0}.source input[type=url]{font-size:12px;text-overflow:ellipsis}
+.switch{margin:0;appearance:none;position:relative;display:block;flex:0 0 38px;width:38px;height:22px;min-height:0;padding:0;border-radius:20px;background:#26324a;cursor:pointer}.switch:checked{background:var(--blue);border-color:#60a5fa}.switch::before{content:"";position:absolute;width:14px;height:14px;top:3px;left:3px;border-radius:50%;background:#e0edff;transition:transform .15s}.switch:checked::before{transform:translateX(16px)}
+.extra{display:grid;grid-template-columns:minmax(100px,1fr) minmax(100px,1.65fr) auto;gap:7px;align-items:center}.remove{color:#fca5a5;background:transparent;border-color:transparent;padding:4px 8px}
+.profile{display:grid;grid-template-columns:1.65fr 1fr;gap:10px}.language{margin-top:9px}.actions{display:grid;grid-template-columns:1fr 1fr}.actions .primary{grid-column:1/-1}.feedback{min-height:1.5em;margin-top:8px;color:var(--accent);font-size:12px;overflow-wrap:anywhere}.feedback.error{color:#fda4af}
+@media(max-width:400px){body{padding:14px 9px}.extra{grid-template-columns:1fr auto}.extra input[type=url]{grid-column:1;grid-row:2}.remove{grid-row:1/3;grid-column:2}.profile,.actions{display:block}.profile>div+div,.actions button+button{margin-top:7px}.actions button{width:100%}}
+.source-controls,.source-label{display:flex;align-items:center;gap:6px}.source-controls{flex-wrap:wrap;justify-content:flex-end}
+.source-dot{display:inline-block;width:9px;height:9px;flex:0 0 9px;border-radius:50%;background:#69768e}
+.source-dot[data-state="online"]{background:#4ade80}.source-dot[data-state="offline"]{background:#f87171}
+.extra{grid-template-columns:auto minmax(85px,1fr) minmax(85px,1.65fr) auto}
+.cache-action{margin-top:6px;grid-column:1/-1;justify-self:start}
+@media(max-width:400px){.extra{grid-template-columns:auto 1fr auto}.extra .source-dot{grid-column:1;grid-row:1/3}.extra input[type=url]{grid-column:2;grid-row:2}.extra .remove{grid-column:3}}
+.brand{display:flex;align-items:center;gap:11px;min-width:0}.brand img{width:48px;height:48px;flex:0 0 48px}.brand-caption{font-size:11px;color:var(--muted);margin-top:3px}
+@media(max-width:400px){.brand{gap:7px}.brand img{width:36px;height:36px;flex-basis:36px}.brand-caption{font-size:10px}.brand h1{font-size:21px}header .status{padding-inline:6px;font-size:10px}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand"><img src="/logo.svg" alt="" width="48" height="48"><div><h1>MeuStreamMux <small id="version">1.4.0</small></h1><p class="brand-caption">Dual-Stream 4K + Áudio PT-BR</p></div></div><span class="status" id="server-status" data-online="false">● Verificando servidor</span></header>
+<form id="settings">
+<section aria-labelledby="torbox-title">
+<div class="section-head"><h2 id="torbox-title">TorBox</h2></div>
+<label for="torbox">TorBox API Key</label>
+<div class="key-row"><input id="torbox" type="password" placeholder="Chave da API" autocomplete="off" spellcheck="false"><button id="show-key" type="button" aria-controls="torbox" aria-pressed="false">Mostrar</button></div>
+<p class="hint">Referência nesta sessão do navegador. Os addons usam as chaves das próprias configurações.</p>
+</section>
+<section aria-labelledby="sources-title">
+<div class="section-head"><h2 id="sources-title">Gerenciador de Fontes</h2><div class="source-controls"><button class="subtle" type="button" id="test-sources" disabled>Testar Fontes</button><button class="subtle" type="button" id="restore">Restaurar Padrão</button></div></div>
+<div id="sources"></div>
+<button type="button" class="add" id="add">+ Adicionar Fonte</button>
+</section>
+<section aria-labelledby="profile-title">
+<div class="section-head"><h2 id="profile-title">Perfil das Vagas</h2></div>
+<div class="profile">
+<div><label for="profile">Fila de exibição</label><select id="profile"><option value="default">Padrão · 2x 4K + 1x 1080p</option><option value="4k">Apenas 4K</option><option value="1080p">Apenas 1080p</option></select></div>
+<div><label for="max-gb">Máximo em GB</label><input id="max-gb" type="number" min="0.01" step="any" placeholder="Sem limite"></div>
+</div>
+<div class="language"><label for="language">Idioma preferido</label><select id="language"><option value="pt-BR">Português (Brasil)</option><option value="pt-PT">Português (Portugal)</option></select></div>
+<div class="language"><label for="vod-m3u">Lista IPTV M3U (VOD) para áudio</label><input id="vod-m3u" type="password" inputmode="url" maxlength="8192" placeholder="https://…" autocomplete="off"></div>
+<div class="language"><label for="audio-offset">Ajuste de áudio (segundos)</label><input id="audio-offset" type="number" min="-2" max="2" step="0.001" value="0"><small>Positivo atrasa o áudio. Negativo adianta. Aplicado em novas sessões.</small></div>
+</section>
+<footer>
+<div class="actions"><button type="submit" class="primary" id="save" disabled>Salvar configurações</button><button type="button" id="copy" disabled>Copiar Link para o Nuvio</button><button type="button" id="install" disabled>Instalar Direto</button><button class="subtle cache-action" type="button" id="clear-cache" disabled>Limpar Cache/Quarentena</button></div>
+<button class="subtle cache-action" id="copy-latest" type="button">Copiar Link do Vídeo Atual (VLC)</button>
+<p id="network-info" role="status"></p>
+<p class="feedback" id="feedback" role="status" aria-live="polite"></p>
+</footer>
+</form>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const defaults = [
+  { id: 'torrentio', name: 'Torrentio', host: /^torrentio(?:[.-]|$)/i },
+  { id: 'comet', name: 'Comet', host: /^comet(?:[.-]|$)/i },
+  { id: 'aiostreams', name: 'AIOStreams/Meteor', host: /^(?:aiostreams|meteor)(?:[.-]|$)/i },
+  { id: 'fenixflix', name: 'FenixFlix', host: /^fenixflix(?:[.-]|$)/i }
+];
+const storageKey = 'meustreammux:configure:v1';
+let sources = [], links, savedState, dirty = false, saving = false;
+
+function feedback(message, error = false) {
+  el('feedback').textContent = message;
+  el('feedback').classList.toggle('error', error);
+}
+function canonicalSources(data) {
+  const prepared = defaults.map(({ id, name }) => ({ id, name, enabled: true, url: '' }));
+  if (Array.isArray(data.sources)) {
+    const extras = data.sources.filter(row => !defaults.some(base => base.id === row.id));
+    return prepared.map(row => ({
+      ...row, ...data.sources.find(saved => saved.id === row.id), name: row.name
+    })).concat(extras);
+  }
+  for (const url of data.addons || []) {
+    const host = new URL(url).hostname;
+    const base = defaults.find(item => item.host.test(host));
+    const row = prepared.find(item => item.id === base?.id && !item.url);
+    if (row) row.url = url;
+    else prepared.push({ id: crypto.randomUUID(), name: host, url, enabled: true });
+  }
+  return prepared;
+}
+function snapshot() {
+  return { sources, language: el('language').value,
+    vodM3u: el('vod-m3u').value.trim(), audioOffsetSeconds: el('audio-offset').value === '' ? 0 : el('audio-offset').valueAsNumber,
+    profile: { mode: el('profile').value, maxGB: el('max-gb').value === '' ? null : el('max-gb').valueAsNumber } };
+}
+function rememberDraft() {
+  dirty = JSON.stringify(snapshot()) !== savedState;
+  const { vodM3u, ...draft } = snapshot();
+  try { localStorage.setItem(storageKey, JSON.stringify({ ...draft, dirty })); } catch {}
+}
+function rememberSaved() {
+  savedState = JSON.stringify(snapshot());
+  dirty = false;
+  const { vodM3u, ...draft } = snapshot();
+  try { localStorage.setItem(storageKey, JSON.stringify({ ...draft, dirty })); } catch {}
+}
+const sourceStates = new WeakMap();
+const sourceDots = new WeakMap();
+function setSourceState(row, state) {
+  sourceStates.set(row, state);
+  const dot = sourceDots.get(row);
+  if (!dot) return;
+  dot.dataset.state = state;
+  const label = { unknown: 'Não testada', online: 'Online', offline: 'Falha no teste' }[state];
+  dot.title = label;
+  dot.setAttribute('aria-label', label);
+}
+
+function renderSources() {
+  const host = el('sources');
+  host.replaceChildren();
+  sources.forEach((row, index) => {
+    const basic = defaults.some(item => item.id === row.id);
+    const wrapper = document.createElement('div');
+    wrapper.className = basic ? 'source' : 'source extra';
+    const dot = document.createElement('span');
+    dot.className = 'source-dot';
+    dot.setAttribute('role', 'img');
+    sourceDots.set(row, dot);
+    setSourceState(row, sourceStates.get(row) || 'unknown');
+    const url = document.createElement('input');
+    url.id = 'source-' + index;
+    url.type = 'url';
+    url.value = row.url;
+    url.placeholder = 'https://…/manifest.json';
+    url.spellcheck = false;
+    url.autocomplete = 'off';
+    url.setAttribute('aria-label', 'URL · ' + (row.name || 'Fonte extra ' + (index + 1)));
+    url.addEventListener('input', () => { row.url = url.value; setSourceState(row, 'unknown'); rememberDraft(); });
+    if (basic) {
+      const head = document.createElement('div');
+      head.className = 'source-head';
+      const label = document.createElement('label');
+      label.htmlFor = url.id;
+      label.textContent = row.name;
+      const enabled = document.createElement('input');
+      enabled.type = 'checkbox';
+      enabled.className = 'switch';
+      enabled.setAttribute('role', 'switch');
+      enabled.setAttribute('aria-label', 'Ativar ' + row.name);
+      enabled.checked = row.enabled;
+      enabled.addEventListener('change', () => { row.enabled = enabled.checked; setSourceState(row, 'unknown'); rememberDraft(); });
+      const sourceLabel = document.createElement('span');
+      sourceLabel.className = 'source-label';
+      sourceLabel.append(dot, label);
+      head.append(sourceLabel, enabled);
+      wrapper.append(head, url);
+    } else {
+      const name = document.createElement('input');
+      name.placeholder = 'Nome opcional';
+      name.setAttribute('aria-label', 'Nome da fonte extra');
+      name.value = row.name;
+      name.addEventListener('input', () => { row.name = name.value; rememberDraft(); });
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'remove';
+      remove.textContent = '✕';
+      remove.setAttribute('aria-label', 'Remover fonte extra');
+      remove.addEventListener('click', () => { sources.splice(index, 1); renderSources(); rememberDraft(); });
+      wrapper.append(dot, name, url, remove);
+    }
+    host.append(wrapper);
+  });
+  el('add').disabled = sources.length >= 16;
+}
+
+async function api(payload) {
+  const response = await fetch('/api/config', payload ? {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+  } : {});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Não foi possível carregar a configuração.');
+  return data;
+}
+function apply(data) {
+  sources = canonicalSources(data);
+  el('language').value = data.language || 'pt-BR';
+  el('vod-m3u').value = data.vodM3u || '';
+  el('audio-offset').value = data.audioOffsetSeconds ?? 0;
+  if (data.version) el('version').textContent = data.version;
+  el('profile').value = data.profile?.mode || 'default';
+  el('max-gb').value = data.profile?.maxGB ?? '';
+  renderSources();
+}
+async function save() {
+  if (saving || !el('settings').reportValidity()) return false;
+  saving = true;
+  el('settings').inert = true;
+  try {
+    const data = await api(snapshot());
+    links = data.links;
+    apply(data);
+    rememberSaved();
+    feedback('Configurações salvas.');
+    return true;
+  } catch (error) {
+    feedback(error.message, true);
+    return false;
+  } finally { saving = false; el('settings').inert = false; }
+}
+el('settings').addEventListener('submit', event => { event.preventDefault(); save(); });
+for (const id of ['language', 'profile', 'max-gb', 'vod-m3u', 'audio-offset']) el(id).addEventListener('change', rememberDraft);
+el('add').addEventListener('click', () => {
+  sources.push({ id: crypto.randomUUID(), name: '', url: '', enabled: true });
+  renderSources();
+  el('sources').lastElementChild.querySelector('input').focus();
+  rememberDraft();
+});
+el('restore').addEventListener('click', () => {
+  sources = sources.filter(row => defaults.some(item => item.id === row.id))
+    .map(row => ({ ...row, enabled: true }));
+  renderSources();
+  rememberDraft();
+  if (links) save();
+});
+async function runAction(path, payload) {
+  const response = await fetch(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'A operação falhou.');
+  return data;
+}
+
+el('test-sources').addEventListener('click', async () => {
+  const active = sources.filter(row => row.enabled && row.url.trim())
+    .map(row => ({ row, url: row.url.trim() }));
+  if (!active.length) { feedback('Nenhuma fonte ativa com URL.'); return; }
+  el('test-sources').disabled = true;
+  active.forEach(({ row }) => setSourceState(row, 'unknown'));
+  feedback('Testando fontes…');
+  try {
+    const { results } = await runAction('/api/test-sources', { urls: active.map(item => item.url) });
+    let online = 0;
+    let total = 0;
+    active.forEach(({ row, url }, index) => {
+      if (!sources.includes(row) || !row.enabled || row.url.trim() !== url) return;
+      const healthy = results[index]?.online === true;
+      setSourceState(row, healthy ? 'online' : 'offline');
+      total++;
+      if (healthy) online++;
+    });
+    feedback(total ? online + ' de ' + total + ' fontes online.' : 'As fontes foram alteradas durante o teste.');
+  } catch (error) {
+    feedback(error.message, true);
+  } finally {
+    el('test-sources').disabled = false;
+  }
+});
+
+el('clear-cache').addEventListener('click', async () => {
+  el('clear-cache').disabled = true;
+  try {
+    await runAction('/api/clear-cache', {});
+    feedback('Cache de buscas e quarentena limpos.');
+  } catch (error) {
+    feedback(error.message, true);
+  } finally {
+    el('clear-cache').disabled = false;
+  }
+});
+
+el('show-key').addEventListener('click', () => {
+  const visible = el('torbox').type === 'password';
+  el('torbox').type = visible ? 'text' : 'password';
+  el('show-key').textContent = visible ? 'Ocultar' : 'Mostrar';
+  el('show-key').setAttribute('aria-pressed', String(visible));
+});
+try {
+  el('torbox').value = sessionStorage.getItem('meustreammux:torbox') || '';
+} catch {}
+el('torbox').addEventListener('input', () => {
+  try { sessionStorage.setItem('meustreammux:torbox', el('torbox').value); } catch {}
+});
+async function copyLink(url, message) {
+  try {
+    await navigator.clipboard.writeText(url);
+    feedback(message);
+  } catch {
+    const field = document.createElement('input');
+    field.value = url;
+    field.readOnly = true;
+    feedback('Pressione Ctrl+C para copiar o link:');
+    el('feedback').append(field);
+    field.focus();
+    field.select();
+    try { if (document.execCommand('copy')) feedback(message); } catch {}
+  }
+}
+el('copy').addEventListener('click', async () => {
+  if (dirty && !await save()) return;
+  await copyLink(links.lan, 'Link para o Nuvio copiado.');
+});
+el('copy-latest').addEventListener('click', () => {
+  copyLink(new URL('/play-latest.m3u8', location.origin).href, 'Link do vídeo atual copiado para o VLC.');
+});
+el('install').addEventListener('click', async () => {
+  if (dirty && !await save()) return;
+  location.href = links.local.replace(/^https?:\/\//, 'stremio://');
+});
+
+api().then(data => {
+  links = data.links;
+  const lanHost = new URL(links.lan).hostname;
+  const loopback = host => ['localhost', '127.0.0.1', '[::1]'].includes(host);
+  el('network-info').textContent = loopback(lanHost)
+    ? 'Sem IPv4 de rede. Conecte o PC à rede doméstica e abra o INICIAR.bat novamente para usar na TV.'
+    : (loopback(location.hostname) ? 'Painel aberto via localhost. ' : '') +
+      'O link para o Nuvio usa o IPv4 ' + lanHost + '. Mantenha o PC e a TV na mesma rede.';
+  apply(data);
+  savedState = JSON.stringify(snapshot());
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (saved?.dirty && Array.isArray(saved.sources)) { apply({ ...data, ...saved }); dirty = true; }
+  } catch {}
+  el('server-status').textContent = '● Servidor Ativo';
+  el('server-status').dataset.online = 'true';
+  if (!data.ready) feedback('FFmpeg ou FFprobe indisponível.', true);
+  for (const id of ['save', 'copy', 'install', 'test-sources', 'clear-cache']) el(id).disabled = false;
+}).catch(error => {
+  el('server-status').textContent = '● Servidor indisponível';
+  feedback(error.message, true);
+});
+</script>
+</body>
+</html>
