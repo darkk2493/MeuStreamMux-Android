@@ -14,6 +14,22 @@ import java.util.concurrent.TimeUnit
 
 class MuxBackgroundService : Service() {
     companion object {
+        private val recentLogs = ArrayDeque<String>()
+        private val logLock = Any()
+        fun lastLogs(): String = synchronized(logLock) { recentLogs.takeLast(12).joinToString("\n") }
+
+        private fun recordLog(line: String) {
+            if (line.isBlank() || line.contains(" JSON: ")) return
+            val safe = line.replace(Regex("https?://[^\\s\"'<>]+", RegexOption.IGNORE_CASE), "[URL privada]")
+                .replace(Regex("/(?:a|hls)/[\\w.-]+"), "/[token]")
+                .replace(Regex("(?i)\\b(?:authorization|cookie|proxy-authorization|set-cookie)\\s*:.*"), "[cabeçalho privado]")
+                .replace(Regex("(?i)\\b(?:token|api[_-]?key|password|secret|signature|username)=[^&\\s]+"), "[credencial]")
+            synchronized(logLock) {
+                if (recentLogs.size >= 60) recentLogs.removeFirst()
+                recentLogs.addLast(safe.take(400))
+            }
+        }
+
         private val tempLock = Any()
         private val activeTemp = mutableSetOf<File>()
         const val STOP = "com.meustreammux.android.STOP"
@@ -44,6 +60,8 @@ class MuxBackgroundService : Service() {
         }
         enabled = true
         message = "Iniciando servidor…"
+        synchronized(logLock) { recentLogs.clear() }
+        recordLog(message)
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MeuStreamMux:server")
             .apply { setReferenceCounted(false); acquire() }
@@ -68,13 +86,11 @@ class MuxBackgroundService : Service() {
                     File(engine, name).outputStream().use { input.copyTo(it) }
                 }
             }
-            val caBundle = if ("ca-certificates.pem" in assets.list("termux-runtime").orEmpty()) {
-                File(engine, "ca-certificates.pem").also { file ->
-                    assets.open("termux-runtime/ca-certificates.pem").use { input ->
-                        file.outputStream().use { input.copyTo(it) }
-                    }
+            val caBundle = File(engine, "cacert.pem").also { file ->
+                assets.open("termux-runtime/cacert.pem").use { input ->
+                    file.outputStream().use { input.copyTo(it) }
                 }
-            } else null
+            }
             val native = File(applicationInfo.nativeLibraryDir)
             val node = File(native, "libnode.so")
             val ffmpeg = File(native, "libffmpeg.so")
@@ -91,10 +107,9 @@ class MuxBackgroundService : Service() {
                 put("FFMPEG_PATH", ffmpeg.absolutePath)
                 put("FFPROBE_PATH", ffprobe.absolutePath)
                 put("LD_LIBRARY_PATH", native.absolutePath)
-                caBundle?.let {
-                    put("SSL_CERT_FILE", it.absolutePath)
-                    put("NODE_EXTRA_CA_CERTS", it.absolutePath)
-                }
+                put("SSL_CERT_FILE", caBundle.absolutePath)
+                put("CURL_CA_BUNDLE", caBundle.absolutePath)
+                put("NODE_EXTRA_CA_CERTS", caBundle.absolutePath)
                 localIpv4()?.let { put("STREAMMUX_IP", it) }
             }
             val process = synchronized(lock) {
@@ -106,14 +121,17 @@ class MuxBackgroundService : Service() {
             var listening = false
             process.inputStream.bufferedReader().useLines { lines ->
                 lines.forEach {
+                    recordLog(it)
                     if (it.startsWith("Rede:")) listening = true
                     if (!listening && it.contains("EADDRINUSE")) message = "A porta 7000 já está em uso."
                     if (listening && !stopping) message = "Servidor em execução"
                 }
             }
             val code = process.waitFor()
+            recordLog("Node encerrou com código $code.")
             if (!stopping && message != "A porta 7000 já está em uso.") message = "Motor encerrado (código $code)."
         } catch (error: Exception) {
+            if (!stopping) recordLog("Falha no motor: ${error.javaClass.simpleName}")
             if (!stopping) message = if (error is IllegalStateException) {
                 error.message ?: "Motor nativo indisponível."
             } else "Falha ao iniciar o motor (${error.javaClass.simpleName})."

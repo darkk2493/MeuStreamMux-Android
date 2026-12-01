@@ -43,11 +43,18 @@ download() {
   if [[ -d "$prefix/share/doc" ]]; then
     (cd "$prefix/share/doc" && find . -type f \( -iname 'copyright*' -o -iname 'license*' -o -iname 'copying*' \) -exec cp --parents -t "$notices" {} +)
   fi
-  if [[ -f "$prefix/etc/tls/cert.pem" ]]; then
-    mkdir -p app/src/main/assets/termux-runtime
-    install -m 644 "$prefix/etc/tls/cert.pem" app/src/main/assets/termux-runtime/ca-certificates.pem
-  fi
   python3 scripts/package-termux-elf.py "$prefix" "app/src/main/jniLibs/$abi" "$abi"
 }
+# Mozilla trust store distributed by curl; check the published SHA-256.
+ca_url=https://curl.se/ca/cacert.pem
+curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 60 "$ca_url" -o "$work/cacert.pem"
+curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 60 "$ca_url.sha256" -o "$work/cacert.sha256"
+ca_sha="$(awk 'NR == 1 {print $1; exit}' "$work/cacert.sha256")"
+[[ "$ca_sha" =~ ^[a-fA-F0-9]{64}$ ]]
+printf '%s  %s\n' "$ca_sha" "$work/cacert.pem" | sha256sum -c -
+grep -q '^-----BEGIN CERTIFICATE-----' "$work/cacert.pem"
+mkdir -p app/src/main/assets/termux-runtime
+install -m 644 "$work/cacert.pem" app/src/main/assets/termux-runtime/cacert.pem
+
 download arm64-v8a aarch64
 if [[ "$architecture" == universal ]]; then download armeabi-v7a arm; fi

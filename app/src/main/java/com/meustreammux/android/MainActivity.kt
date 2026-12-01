@@ -32,6 +32,7 @@ class MainActivity : Activity() {
     private lateinit var copyLan: Button
     private lateinit var config: Button
     private lateinit var web: WebView
+    private lateinit var logs: TextView
 
     private val poll = object : Runnable {
         override fun run() {
@@ -75,6 +76,13 @@ class MainActivity : Activity() {
                 config.text = "Ocultar configurações"
             }
         }
+        controls.addView(label("Últimos Logs do Servidor", 16))
+        logs = label("", 12).apply {
+            typeface = android.graphics.Typeface.MONOSPACE
+            setBackgroundColor(Color.rgb(17, 24, 39))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        controls.addView(logs)
         web = WebView(this).apply {
             visibility = View.GONE
             settings.javaScriptEnabled = true
@@ -123,6 +131,8 @@ class MainActivity : Activity() {
     }
 
     private fun render(links: JSONObject?) {
+        val text = MuxBackgroundService.lastLogs().ifBlank { "Nenhum registro nesta sessão." }
+        if (logs.text.toString() != text) logs.text = text
         localLink = links?.optString("local")?.takeIf { it.isNotEmpty() }
         lanLink = links?.optString("lan")?.takeIf { value ->
             val host = Uri.parse(value).host.orEmpty()

@@ -20,13 +20,17 @@ const rememberChild = child => {
   child.once('close', () => pendingChildren.delete(child));
   return child;
 };
-const spawn = (...args) => {
+const mediaEnv = { ...process.env };
+for (const name of ['SSL_CERT_FILE', 'CURL_CA_BUNDLE', 'NODE_EXTRA_CA_CERTS', 'TMPDIR']) {
+  if (process.env[name]) mediaEnv[name] = process.env[name];
+}
+const spawn = (file, args, options) => {
   if (shuttingDown) throw new Error('Servidor encerrando');
-  return rememberChild(nativeSpawn(...args));
+  return rememberChild(nativeSpawn(file, args, { ...options, env: mediaEnv }));
 };
-function exec(...args) {
+function exec(file, args, options) {
   if (shuttingDown) return Promise.reject(new Error('Servidor encerrando'));
-  const result = runFile(...args);
+  const result = runFile(file, args, { ...options, env: mediaEnv });
   rememberChild(result.child);
   return result;
 }
@@ -242,6 +246,22 @@ function audioPriority(track, language) {
   return 0;
 }
 
+function tlsInputOptions(url) {
+  const ca = mediaEnv.SSL_CERT_FILE;
+  return ca && /^https:\/\//i.test(url) ? ['-ca_file', ca, '-tls_verify', '1'] : [];
+}
+
+function mediaLog(stage, value) {
+  for (const line of String(value || '').split(/\r?\n/).slice(-8)) {
+    const safe = line.replace(/https?:\/\/[^\s"'<>]+/gi, '[URL privada]')
+      .replace(/\b(?:authorization|proxy-authorization|cookie|set-cookie)\s*:[^\r\n]*/gi, '[cabeçalho privado]')
+      .replace(/\/(?:a|hls)\/[\w.-]+/gi, '/[token]')
+      .replace(/\b(?:token|api[_-]?key|password|secret|signature|username)=[^&\s]+/gi, '[credencial]')
+      .replace(/\/data\/(?:user\/\d+|data)\/[^\s"'<>]+/g, '[arquivo local]').trim();
+    if (safe) console.warn('[%s] %s', stage, safe.slice(0, 400));
+  }
+}
+
 function ffHeaders(headers) {
   const lines = Object.entries(headers).map(([name, value]) => name + ': ' + value + '\r\n');
   return lines.length ? ['-headers', lines.join('')] : [];
@@ -378,7 +398,7 @@ async function inspectMedia(stream, signal) {
     throw new Error('redirecionamento: ' + failureReason(error));
   }
   try {
-    const { stdout } = await exec(ffprobe, ['-v', 'error', ...inputOptions(2000000, 2000000), ...ffHeaders(media.headers),
+    const { stdout } = await exec(ffprobe, ['-v', 'error', ...inputOptions(2000000, 2000000), ...tlsInputOptions(media.url), ...ffHeaders(media.headers),
     '-show_format', '-show_streams', '-of', 'json', media.url],
   { signal, timeout: Math.max(stream.size || 0, media.httpSize || 0) >= 8e9 ? 20000 : 15000, maxBuffer: 1024 * 1024, windowsHide: true });
     const data = JSON.parse(stdout);
@@ -396,6 +416,7 @@ async function inspectMedia(stream, signal) {
     }
     return { ...stream, duration, size: probedSize || stream.size, displaySize, tracks };
   } catch (error) {
+    mediaLog('ffprobe', error.stderr || failureReason(error));
     throw new Error('FFprobe: ' + failureReason(error));
   }
 }
@@ -1008,7 +1029,7 @@ function mediaInput(source, offset) {
     '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_at_eof', '0', '-reconnect_delay_max', '5'
   ] : [];
   return [...inputOptions(1000000, 1000000, remote ? 15000000 : 10000000), ...reconnect,
-    ...ffHeaders(source.headers), '-fflags', '+genpts',
+    ...tlsInputOptions(source.url), ...ffHeaders(source.headers), '-fflags', '+genpts',
     '-ss', offset.toFixed(3), '-thread_queue_size', '1024', '-i', source.url];
 }
 
@@ -1029,7 +1050,8 @@ async function prepareAudio(job, audio) {
     ...mediaInput(source, 0), '-map', '0:' + audio.track.index, '-c:a', 'copy',
     '-live', '1', '-cluster_time_limit', '0', '-flush_packets', '1',
     '-fs', String(maxBytes), '-progress', 'pipe:1', '-f', 'matroska', path],
-  { signal: job.controller.signal, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  { signal: job.controller.signal, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  createInterface({ input: child.stderr }).on('line', line => mediaLog('ffmpeg áudio', line));
   const capture = { path, ended: false, error: null };
   job.localAudio.set(key, capture);
   capture.ready = new Promise((resolve, reject) => {
@@ -1161,10 +1183,11 @@ async function mux(job, combination, generation) {
     stderrTail = (stderrTail + chunk).slice(-2048);
     failureStatus ||= /(?:HTTP error|Server returned)\s+(403|404|410)\b/i.exec(stderrTail)?.[1];
   });
+  createInterface({ input: child.stderr }).on('line', line => mediaLog('ffmpeg HLS', line));
   job.child = child;
   let exitCode;
   const finished = new Promise(resolve => {
-    child.once('error', () => { exitCode = -1; resolve(); });
+    child.once('error', error => { mediaLog('ffmpeg HLS', error.code || error.name); exitCode = -1; resolve(); });
     child.once('close', code => { exitCode = code; resolve(); });
   });
   let imported = 0;
