@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
 import android.os.*
 import java.io.File
 import java.net.Inet4Address
@@ -43,6 +44,7 @@ class MuxBackgroundService : Service() {
     private val lock = Any()
     private var child: java.lang.Process? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     @Volatile private var stopping = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -66,6 +68,7 @@ class MuxBackgroundService : Service() {
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MeuStreamMux:server")
             .apply { setReferenceCounted(false); acquire() }
+        acquireWifiLock()
         Thread({ runEngine() }, "mux-engine").start()
         return START_NOT_STICKY
     }
@@ -159,6 +162,24 @@ class MuxBackgroundService : Service() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun acquireWifiLock() {
+        try {
+            val manager = applicationContext.getSystemService(WifiManager::class.java) ?: return
+            val mode = if (Build.VERSION.SDK_INT >= 34) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            wifiLock = manager.createWifiLock(mode, "MeuStreamMux:stream").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (error: RuntimeException) {
+            recordLog("Wi-Fi lock indisponível: ${error.javaClass.simpleName}")
+        }
+    }
+
     private fun localIpv4(): String? {
         val manager = getSystemService(ConnectivityManager::class.java)
         return manager.allNetworks.asSequence().mapNotNull { network ->
@@ -187,6 +208,8 @@ class MuxBackgroundService : Service() {
     override fun onDestroy() {
         stopping = true
         synchronized(lock) { child?.destroy(); child = null }
+        wifiLock?.let { if (it.isHeld) it.release() }
+        wifiLock = null
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         enabled = false

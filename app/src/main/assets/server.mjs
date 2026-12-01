@@ -1211,7 +1211,9 @@ async function mux(job, combination, generation) {
   let published = 0;
   let startupTimedOut = false;
   let stalled = false;
-  const startupLimit = videoTier(video) === 2160 ? 10000 : 20000;
+  const is4K = videoTier(video) === 2160;
+  const startupLimit = is4K ? 10000 : 20000;
+  let twoSegmentsAt;
   let playlistStamp;
   async function importSegments() {
     const info = await stat(list).catch(() => null);
@@ -1231,7 +1233,17 @@ async function mux(job, combination, generation) {
       pending.push({ seconds, duration, file });
     }
     if (imported >= entries.length) playlistStamp = stamp;
-    if (!job.ready && pending.length < 2) return;
+  }
+
+  function publishSegments(final = false) {
+    if (!job.ready) {
+      if (pending.length < 2) return;
+      const now = Date.now();
+      twoSegmentsAt ??= now;
+      // Give 4K one extra segment when it can arrive without delaying startup much.
+      if (is4K && !final && pending.length < 3 &&
+          now < Math.min(twoSegmentsAt + 1200, startedAt + startupLimit - 350)) return;
+    }
     if (pending.length && offset > 0 && !published) job.segments.push('#EXT-X-DISCONTINUITY');
     for (const { seconds, duration, file } of pending.splice(0)) {
       job.segments.push('#EXTINF:' + seconds + ',\n' + file);
@@ -1245,6 +1257,7 @@ async function mux(job, combination, generation) {
   try {
     while (exitCode === undefined && !job.cancelled && Date.now() - job.touched < sessionIdle) {
       await importSegments();
+      publishSegments();
       const remaining = startupLimit - (Date.now() - startedAt);
       if (!job.ready && remaining <= 0) { startupTimedOut = true; break; }
       if (failureStatus) break;
@@ -1261,7 +1274,10 @@ async function mux(job, combination, generation) {
       }
       return false;
     }
-    if (!failureStatus || job.ready) await importSegments();
+    if (!failureStatus || job.ready) {
+      await importSegments();
+      publishSegments(true);
+    }
     if (failureStatus) {
       console.warn('[play] FFmpeg HTTP %s na fonte %d, tentando próxima', failureStatus, generation + 1);
       return false;

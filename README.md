@@ -1,23 +1,25 @@
-# MeuStreamMux-Android · Etapa 2
+# MeuStreamMux-Android · v1.0.0
 
-App Kotlin para celular, Android TV e TV Box, com motor MeuStreamMux 1.4.0. SDK mínimo 26 e alvo 34. A configuração e o cache FFprobe ficam em armazenamento privado persistente. Os temporários HLS ficam em cacheDir e são limpos quando o motor encerra. A próxima inicialização também remove resíduos de sessões anteriores.
+App Kotlin para celular, Android TV e TV Box, com motor MeuStreamMux 1.4.0. SDK mínimo 26 e alvo 34.
 
-## Gerar o APK de teste no GitHub
+## Build pelo GitHub Actions
 
-1. Publique esta pasta como a raiz do repositório Android.
-2. Abra **Actions → Build Android APK → Run workflow**. Use **arm64-v8a** como padrão ou selecione **universal** para incluir também **armeabi-v7a**, útil em aparelhos com sistema de 32 bits.
-3. Baixe o artefato da execução concluída. O APK tem assinatura de depuração e destina-se a testes.
+Use **Actions → Build Android APK → Run workflow**. A arquitetura padrão é `arm64-v8a`. Selecione `universal` para incluir também `armeabi-v7a`.
 
-O workflow usa o repositório oficial Termux Main, verifica as assinaturas do índice APT e baixa os pacotes nodejs-lts, ffmpeg e suas dependências sem executar scripts de instalação. Empacota a cadeia de dependências ELF em jniLibs, reescreve nomes versionados para nomes extraíveis pelo Android e inclui os avisos de licença disponíveis nos pacotes. O arquivo packages.txt no APK registra as versões baixadas. Nenhuma variável de URL ou hash manual é necessária.
+| Opção | Assinatura e pacote | Artefato ARM64 |
+|---|---|---|
+| `preview` (padrão) | Keystore de teste versionada, pacote `com.meustreammux.android.preview`. Funciona em forks sem secrets. | `MeuStreamMux-v1.0.0-arm64-preview.apk` |
+| `release` | Keystore privada do mantenedor, pacote `com.meustreammux.android`. | `MeuStreamMux-v1.0.0-arm64.apk` |
 
-Para build local, no Linux, use JDK 17, SDK 34, Gradle 8.7, APT, GnuPG, Python 3.10+, binutils e patchelf. Rode `bash scripts/fetch-runtime.sh arm64-v8a` seguido de `gradle :app:assembleDebug`. Para o universal, passe `universal` ao script e `-PmuxAbi=universal` ao Gradle.
+A chave do preview é pública e serve a instalações de teste. Preserve o arquivo `app/signing/preview.p12` para atualizar previas existentes. O workflow verifica a assinatura e a impressão digital desse certificado. Um release oficial requer os secrets `MUX_RELEASE_KEYSTORE_BASE64`, `MUX_RELEASE_STORE_PASSWORD`, `MUX_RELEASE_KEY_ALIAS` e `MUX_RELEASE_KEY_PASSWORD`. Use a mesma chave em todos os releases e mantenha o `versionCode` crescente.
 
-## Compatibilidade
+Para atualizar uma instalação já existente sem perder os links, o APK precisa ter o mesmo ID de pacote e a mesma assinatura da instalação anterior. Builds antigos feitos com a chave de debug temporária do GitHub só aceitam atualização por cima se essa chave original estiver disponível. O preview tem ID diferente e pode coexistir, mas começa com sua própria configuração.
 
-Os executáveis oficiais do Termux podem ter caminhos compilados para o app Termux, além de dependências carregadas sob demanda. O empacotador resolve as dependências ELF declaradas e os caminhos de busca do linker. Isso não equivale a recompilar o runtime para o pacote MeuStreamMux. Se o motor esbarrar em um caminho interno fixo ou API incompatível, esse componente precisará de build próprio para Android/Bionic com prefixo adequado.
+O workflow baixa os pacotes do Termux Main com verificação do índice APT e empacota as dependências ELF. Os avisos encontrados nos pacotes são incluídos no APK. Para build local no Linux, use JDK 17, SDK 34, Gradle 8.7, APT, GnuPG, Python 3.10+, binutils e patchelf. Rode `bash scripts/fetch-runtime.sh arm64-v8a` e `gradle :app:assembleDebug`. Para universal, passe `universal` ao script e `-PmuxAbi=universal` ao Gradle.
 
-Valide o primeiro APK em um aparelho real antes de distribuir: ligue o servidor, confirme o manifesto e os binários no painel, teste reprodução 4K/HDR, áudio e HTTPS, pare o serviço e confirme que os temporários foram removidos. Confira as condições de redistribuição dos binários escolhidos antes de publicar fora do ambiente de teste.
+## Reprodução
 
-## Uso
+O serviço segura um wake lock parcial e pede prioridade para Wi-Fi enquanto o motor está ativo. O efeito do Wi-Fi lock depende da API, do dispositivo e do estado da tela. Em 4K, o HLS procura disponibilizar três segmentos iniciais e libera com dois se o terceiro atrasar. O alvo continua em 3 s por segmento e a duração efetiva depende dos quadros-chave.
 
-Ligue o serviço pelo app. Abra o painel interno para cadastrar as fontes e copie o manifesto local para o Nuvio no mesmo aparelho ou o link de rede para a TV. Use **Desligar Servidor** no app ou na notificação para encerrar o motor.
+Abra o painel interno para cadastrar as fontes e copie o manifesto local ou de rede para o Nuvio. Use **Desligar Servidor** no app ou na notificação para encerrar o motor.
+

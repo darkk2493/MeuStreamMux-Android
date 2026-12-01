@@ -11,11 +11,38 @@ android {
         applicationId = "com.meustreammux.android"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10400
-        versionName = "1.4.0"
+        versionCode = 10401
+        versionName = "1.0.0"
         ndk {
             abiFilters += "arm64-v8a"
             if (muxAbi == "universal") abiFilters += "armeabi-v7a"
+        }
+    }
+    val releaseStore = providers.environmentVariable("MUX_RELEASE_KEYSTORE").orNull
+    signingConfigs {
+        create("preview") {
+            storeFile = file("signing/preview.p12")
+            storeType = "PKCS12"
+            storePassword = "android"
+            keyAlias = "meustreammux-preview"
+            keyPassword = "android"
+        }
+        if (releaseStore != null) {
+            create("officialRelease") {
+                storeFile = file(releaseStore)
+                storePassword = providers.environmentVariable("MUX_RELEASE_STORE_PASSWORD").get()
+                keyAlias = providers.environmentVariable("MUX_RELEASE_KEY_ALIAS").get()
+                keyPassword = providers.environmentVariable("MUX_RELEASE_KEY_PASSWORD").get()
+            }
+        }
+    }
+    buildTypes {
+        getByName("debug") {
+            applicationIdSuffix = ".preview"
+            signingConfig = signingConfigs.getByName("preview")
+        }
+        getByName("release") {
+            signingConfig = signingConfigs.findByName("officialRelease")
         }
     }
     packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/lib*.so" } }
