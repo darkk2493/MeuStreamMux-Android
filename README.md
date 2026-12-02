@@ -1,4 +1,4 @@
-# MeuStreamMux-Android · v1.0.0
+# MeuStreamMux-Android · v1.1.0
 
 App Kotlin para celular, Android TV e TV Box, com motor MeuStreamMux 1.4.0. SDK mínimo 26 e alvo 34.
 
@@ -8,8 +8,8 @@ Use **Actions → Build Android APK → Run workflow**. A arquitetura padrão é
 
 | Opção | Assinatura e pacote | Artefato ARM64 |
 |---|---|---|
-| `preview` (padrão) | Keystore de teste versionada, pacote `com.meustreammux.android.preview`. Funciona em forks sem secrets. | `MeuStreamMux-v1.0.0-arm64-preview.apk` |
-| `release` | Keystore privada do mantenedor, pacote `com.meustreammux.android`. | `MeuStreamMux-v1.0.0-arm64.apk` |
+| `preview` (padrão) | Keystore de teste versionada, pacote `com.meustreammux.android.preview`. Funciona em forks sem secrets. | `MeuStreamMux-v1.1.0-arm64-preview.apk` |
+| `release` | Keystore privada do mantenedor, pacote `com.meustreammux.android`. | `MeuStreamMux-v1.1.0-arm64.apk` |
 
 A chave do preview é pública e serve a instalações de teste. Preserve o arquivo `app/signing/preview.p12` para atualizar previas existentes. O workflow verifica a assinatura e a impressão digital desse certificado. Um release oficial requer os secrets `MUX_RELEASE_KEYSTORE_BASE64`, `MUX_RELEASE_STORE_PASSWORD`, `MUX_RELEASE_KEY_ALIAS` e `MUX_RELEASE_KEY_PASSWORD`. Use a mesma chave em todos os releases e mantenha o `versionCode` crescente.
 

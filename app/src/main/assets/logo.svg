@@ -1,43 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title">
   <title id="title">MeuStreamMux</title>
-  <desc id="desc">Dois fluxos luminosos formam um M e convergem num raio de reprodução.</desc>
-  <defs>
-    <radialGradient id="halo" cx=".66" cy=".48" r=".73">
-      <stop stop-color="#17334d"/>
-      <stop offset="1" stop-color="#0d121d"/>
-    </radialGradient>
-    <linearGradient id="video" x1="29" y1="148" x2="181" y2="94" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#38bdf8"/>
-      <stop offset="1" stop-color="#2563eb"/>
-    </linearGradient>
-    <linearGradient id="audio" x1="28" y1="176" x2="184" y2="135" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#2dd4bf"/>
-      <stop offset="1" stop-color="#10b981"/>
-    </linearGradient>
-    <linearGradient id="play" x1="167" y1="93" x2="223" y2="164" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#ebfeff"/>
-      <stop offset=".52" stop-color="#77e8fa"/>
-      <stop offset="1" stop-color="#28b7ef"/>
-    </linearGradient>
-    <filter id="glow" x="-40%" y="-50%" width="180%" height="200%">
-      <feGaussianBlur stdDeviation="7"/>
-    </filter>
-    <path id="video-route" d="M33 144h35V85l43 43 42-43v43h23"/>
-    <path id="audio-route" d="M33 171h45l34-32 26 25h20l24-23"/>
-    <path id="play-shape" d="M182 93l43 29a6 6 0 0 1 0 10l-43 29a5 5 0 0 1-8-4v-16l16-22h-15v-22a5 5 0 0 1 7-4z"/>
-  </defs>
-  <rect x="2" y="2" width="252" height="252" rx="54" fill="url(#halo)" stroke="#1e293b" stroke-width="4"/>
-  <rect x="13" y="13" width="230" height="230" rx="44" fill="none" stroke="#30445e" stroke-opacity=".3"/>
-  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <g opacity=".48" filter="url(#glow)" stroke-width="13">
-      <use xlink:href="#video-route" stroke="#38bdf8"/>
-      <use xlink:href="#audio-route" stroke="#2dd4bf"/>
-    </g>
-    <use xlink:href="#video-route" stroke="url(#video)" stroke-width="9"/>
-    <use xlink:href="#audio-route" stroke="url(#audio)" stroke-width="8"/>
-    <path d="M37 117h15m-10 77h17m92-124h15" stroke="#87b2d9" stroke-opacity=".32" stroke-width="3"/>
+  <defs><linearGradient id="mux" x1="0" x2="1" y1="0" y2="1">
+    <stop stop-color="#00e5ff"/><stop offset="1" stop-color="#2979ff"/>
+  </linearGradient></defs>
+  <rect x="2" y="2" width="124" height="124" rx="29" fill="#0b1421" stroke="#243754" stroke-width="2"/>
+  <g fill="none" stroke="url(#mux)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M18 44h31l15 12M18 57h22l11 8" stroke-width="4"/>
+    <path d="M19 44v13m10-13v13m10-13v13" stroke-width="2"/>
+    <path d="M17 82h8l6-9 7 15 7-12h7l12-12" stroke-width="3.5"/>
+    <path d="M56 82V40l17 17 12-12 25 18-25 18V65L73 76 56 59" stroke-width="5"/>
   </g>
-  <use xlink:href="#play-shape" fill="#38bdf8" opacity=".58" filter="url(#glow)"/>
-  <use xlink:href="#play-shape" fill="url(#play)"/>
-  <path d="M205 111l-11 18h11l-17 16 5-13h-11z" fill="#124268" fill-opacity=".82"/>
+  <path d="m90 55 12 8-12 8z" fill="url(#mux)"/>
 </svg>

@@ -11,8 +11,8 @@ android {
         applicationId = "com.meustreammux.android"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10401
-        versionName = "1.0.0"
+        versionCode = 10402
+        versionName = "1.1.0"
         ndk {
             abiFilters += "arm64-v8a"
             if (muxAbi == "universal") abiFilters += "armeabi-v7a"
