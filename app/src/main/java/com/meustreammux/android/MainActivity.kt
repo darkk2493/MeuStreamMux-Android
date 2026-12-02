@@ -36,7 +36,7 @@ class MainActivity : Activity() {
     private val appBackground = Color.rgb(9, 14, 23)
     private val surface = Color.rgb(17, 27, 43)
     private val border = Color.rgb(40, 57, 82)
-    private val foreground = Color.rgb(237, 244, 255)
+    private val textForegroundColor = Color.rgb(237, 244, 255)
     private val muted = Color.rgb(164, 181, 203)
     private val accent = Color.rgb(101, 221, 255)
     private val mint = Color.rgb(137, 240, 185)
@@ -367,7 +367,7 @@ class MainActivity : Activity() {
         Toast.makeText(this, "Link copiado", Toast.LENGTH_SHORT).show()
     }
 
-    private fun label(value: String, size: Int, color: Int = foreground) = TextView(this).apply {
+    private fun label(value: String, size: Int, color: Int = textForegroundColor) = TextView(this).apply {
         text = value
         textSize = size.toFloat()
         setPadding(0, dp(3), 0, dp(3))
@@ -393,7 +393,7 @@ class MainActivity : Activity() {
             addState(intArrayOf(), rounded(fill, dp(12), border))
         }
         setTextColor(ColorStateList(
-            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(muted, foreground)
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(muted, textForegroundColor)
         ))
         setOnClickListener { action() }
         parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
