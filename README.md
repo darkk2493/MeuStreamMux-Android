@@ -18,13 +18,9 @@ O MeuStreamMux combina vídeo 4K HDR ou 1080p com uma dublagem PT-BR compatível
 ## Instalação rápida · v1.2.0
 
 > [!TIP]
-> **Fire TV, Google TV e TV Box · Downloader (AFTVnews)**
-> **Código Downloader:** `5098651` · **Link direto (Navegador / Celular):** [aftv.news/5098651](https://aftv.news)
->
-> Digite apenas `5098651` dentro do aplicativo **Downloader** na TV, ou abra **[aftv.news/5098651](https://aftv.news)** direto no navegador do celular para baixar o APK universal da v1.2.0 (ou acesse a página de [Releases do MeuStreamMux-Android](https://github.com)).
-
-
-
+> **Fire TV, Google TV e TV Box · Downloader (AFTVnews)**  
+> **Código Downloader: `5098651`** · espaço reservado para o código oficial.  
+> Enquanto o código não for divulgado, use a página de [Releases do MeuStreamMux-Android](https://github.com/darkk2493/MeuStreamMux-Android/releases) para localizar o APK oficial da v1.2.0.
 
 **Na TV ou TV Box**
 
@@ -52,6 +48,10 @@ flowchart LR
 
 O FFprobe verifica as faixas e a duração. A auto-sincronia reaproveita ajustes validados e pode comparar cinco trechos de áudio quando necessário. O remux direto evita recodificar o vídeo. A sondagem, o processamento de áudio e a geração de HLS ainda usam CPU.
 
+## Recursos principais
+
+- **Seletor de Idioma Preferido.** Escolha **Português (PT-BR)**, **Español Latino (ES-LAT)**, **Inglês (EN)** ou **Todos os idiomas**. PT-BR é o padrão. Os modos exclusivos entregam uma faixa. **Todos os idiomas** oferece o áudio pareado e as demais faixas disponíveis no vídeo original em rendições HLS separadas.
+
 ## Dois modos de uso
 
 | Modo | Como conectar o Nuvio |
@@ -65,7 +65,7 @@ O serviço roda em primeiro plano com notificação persistente. Use **Desligar 
 
 1. **Prepare os addons de vídeo.** Deixe todas as qualidades disponíveis no addon e ative **Somente em cache** e **Desduplicar**, quando houver essas opções. O MeuStreamMux seleciona vídeo elegível em **4K ou 1080p**.
 2. **Cadastre vídeo e áudio.** Em **Fontes e Pareamento**, cole os links `manifest.json`. Inclua uma fonte com áudio PT-BR. Use **Testar fontes ativas** para verificar as respostas. Mantenha os links privados, pois podem conter credenciais.
-3. **Ajuste a reprodução.** Em **Qualidade e Áudio**, mantenha **Forçar Remux Direto** ligado para reduzir a carga no aparelho. **Somente Dublado PT-BR** entrega vídeo e uma faixa dublada. Desative esse modo para listar também áudio original e legendas compatíveis, quando disponíveis.
+3. **Ajuste a reprodução.** Em **Qualidade e Áudio**, mantenha **Forçar Remux Direto** ligado para reduzir a carga no aparelho. Escolha o idioma exclusivo desejado ou **Todos os idiomas** para listar também áudio original e legendas compatíveis, quando disponíveis.
 4. **Salve e teste.** Clique em **Salvar Configurações**, adicione o manifesto no Nuvio e abra um título. A resposta inicial tem prazo de 15 segundos. Se a busca continuar em segundo plano, atualize a lista após o aviso de conclusão.
 
 **Séries antigas:** mantenha opções 1080p e mais de uma fonte PT-BR. Vinhetas, recapitulações e edições diferentes podem afetar a sincronia. Se houver marca de diferença de duração ou atraso na fala, experimente outro par antes de aplicar um ajuste manual.
