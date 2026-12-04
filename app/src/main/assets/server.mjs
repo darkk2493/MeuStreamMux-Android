@@ -265,14 +265,47 @@ function inputHeaders(stream) {
   return Object.fromEntries(headers);
 }
 
-function audioPriority(track, language) {
-  const tag = String(track.tags?.language || '').toLowerCase().replaceAll('_', '-');
+const exclusiveAudioModes = ['pt-BR', 'es-419', 'en'];
+
+function selectedAudioMode(settings) {
+  if ([...exclusiveAudioModes, 'all'].includes(settings.audioMode)) return settings.audioMode;
+  return settings.ptBrOnlyMode === false ? 'all' : 'pt-BR';
+}
+
+function audioLanguage(track) {
+  const tag = String(track.tags?.language || '').trim().toLowerCase().replaceAll('_', '-');
+  const title = String(track.tags?.title || '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
+  if (/^(?:pt-pt)$/.test(tag) || /\b(?:portugal|pt[ -]pt)\b/.test(title)) return 'pt-PT';
+  if (/^es-es$/.test(tag) || /\b(?:es[ -]es|espana)\b/.test(title)) return 'es-ES';
+  if (/^(?:por|pt|pt-br|portugues|portuguese|dublado|nacional)$/.test(tag)) return 'pt-BR';
+  if (/^(?:spa|es(?:-\w+)?|lat|latino|espanol|spanish|castellano)$/.test(tag)) return 'es-419';
+  if (/^(?:eng|en(?:-\w+)?|english|original)$/.test(tag)) return 'en';
+  if (/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/.test(tag) && !/^(?:und|mis|mul|zxx)$/.test(tag)) {
+    return ({ fra: 'fr', fre: 'fr', deu: 'de', ger: 'de', jpn: 'ja', ita: 'it' })[tag] || tag;
+  }
+  if (/\b(?:es[ ._-]?lat|es[ ._-]?419|espanol|spanish|castellano|latino|latam)\b/.test(title)) return 'es-419';
+  if (/\b(?:pt[ ._-]?br|portugues|portuguese|brasil|brazil|dublad[oa]|nacional)\b/.test(title)) return 'pt-BR';
+  if (/\b(?:ingles|english|original)\b/.test(title)) return 'en';
+  return 'und';
+}
+
+function audioLanguageName(code) {
+  return ({ 'pt-BR': 'Português (PT-BR)', 'pt-PT': 'Português (PT-PT)', 'es-419': 'Español Latino',
+    'es-ES': 'Español (España)', en: 'Inglês', und: 'Idioma não identificado' })[code] || code.toUpperCase();
+}
+
+function muxTrackLanguage(track) {
+  const code = audioLanguage(track);
+  return ({ 'pt-BR': 'por', 'pt-PT': 'por', 'es-419': 'spa', 'es-ES': 'spa', en: 'eng' })[code] ||
+    (/^[a-z]{3}$/i.test(track.tags?.language || '') ? track.tags.language.toLowerCase() : 'und');
+}
+
+function audioPriority(track, mode) {
   const title = String(track.tags?.title || '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
   if (/commentary|comentario|audiodescri/.test(title) || track.disposition?.comment) return 0;
-  if (tag === 'pt-br' || /brasil|brazil|pt[- ]br/.test(title)) return language === 'pt-BR' ? 5 : 3;
-  if (tag === 'pt-pt' || /portugal/.test(title)) return language === 'pt-PT' ? 5 : 2;
-  if (/^(por|pt|portuguese)$/.test(tag) || /portugues/.test(title)) return 4;
-  return 0;
+  const code = audioLanguage(track);
+  if (mode === 'all') return code === 'pt-BR' ? 5 : code === 'und' ? 1 : 4;
+  return code === mode ? 5 : 0;
 }
 
 function tlsInputOptions(url) {
@@ -402,12 +435,8 @@ function debridOrDownload(url) {
     /(?:^|[?&])(?:magnet|infohash|torrent|debrid|provider)=/i.test(url.search);
 }
 
-function audioReserve(stream, release, role, host, url) {
-  if (pendingDownload(stream, release) || stream.infoHash || debridOrDownload(url)) return false;
-  const brazilRD = /^brasil-rd(?:[.-]|$)/i.test(host);
-  if (role !== 'fenix' && (!brazilRD || !portugueseHint.test(release))) return false;
-  return /\.(?:mp4|mkv|webm|m3u8|m4a|aac|mp3|flac|ts)$/i.test(url.pathname) ||
-    (role === 'fenix' && /(?:^|\.)fenixhub\.online$/i.test(url.hostname));
+function audioReserve(stream, release, url) {
+  return !pendingDownload(stream, release) && !stream.infoHash && !debridOrDownload(url);
 }
 
 async function inspectMedia(stream, signal) {
@@ -525,12 +554,13 @@ function lightFullHD(pair) {
   return videoTier(pair.video) === 1080 && videoWeight(pair.video.source.size) === 0;
 }
 
+const dubbedAudioHint = /\b(?:es[ ._-]?(?:419|lat)|latino|latam|spanish|espa[nñ]ol|castellano|english|ingles|original|eng)\b/iu;
 const portugueseHint = /🇧🇷|\b(?:pt[ ._-]?br|dub(?:lad[oa]s?)?|dual|portugu[eê]s|portuguese|multi(?:[ ._-]?audio)?|brazil|brazuca|comando|bludv|mico[ ._-]?le[aã]o(?:dublado)?)\b/iu;
 
 function selectProbeCandidates(batch, quota) {
   const ranked = [...batch].sort((a, b) =>
     preferredSize(b.size) - preferredSize(a.size) ||
-    Number(portugueseHint.test(b.label)) - Number(portugueseHint.test(a.label)) ||
+    Number(portugueseHint.test(b.label) || dubbedAudioHint.test(b.label)) - Number(portugueseHint.test(a.label) || dubbedAudioHint.test(a.label)) ||
     b.size - a.size);
   const bySizeAndResolution = candidates => [2, 1, 0].flatMap(size =>
     mixResolutions(candidates.filter(source => preferredSize(source.size) === size)));
@@ -538,7 +568,7 @@ function selectProbeCandidates(batch, quota) {
     bySizeAndResolution(ranked.filter(source => source.resolutionHint >= 1080 && videoWeight(source.size) === weight)))
     .slice(0, quota);
   const selected = new Set(videos);
-  const audio = bySizeAndResolution(ranked.filter(source => !source.videoOnly && portugueseHint.test(source.label) && !selected.has(source)))
+  const audio = bySizeAndResolution(ranked.filter(source => !source.videoOnly && (portugueseHint.test(source.label) || dubbedAudioHint.test(source.label)) && !selected.has(source)))
     .slice(0, quota);
   if (!videos.length && !audio.length) return ranked.slice(0, quota);
   const queue = [];
@@ -636,7 +666,7 @@ function rank(sources, language) {
     track.codec_type === 'video' && !track.disposition?.attached_pic &&
     supportedVideoCodec(track) && !advertised4KDolbyVisionOnly(source.release || source.label, resolution(track))
   ).map(track => ({ source, track })));
-  const audios = sources.filter(source => !source.videoOnly).flatMap(source => {
+  const audios = sources.flatMap(source => {
     const sourceFps = sourceFrameRate(source);
     return source.tracks.filter(track => track.codec_type === 'audio')
       .map(track => ({ source, track, sourceFps, priority: audioPriority(track, language) }))
@@ -726,7 +756,7 @@ function streamOptions(pairs) {
 
 function playbackPairs(pairs, identity) {
   const available = pairs.filter(pair => pairAvailable(pair) &&
-    (!identity.ptBrOnlyMode || audioPriority(pair.audio.track, 'pt-BR') >= 4) && [1080, 2160].includes(videoTier(pair.video)));
+    audioPriority(pair.audio.track, identity.audioMode || selectedAudioMode(config)) > 0 && [1080, 2160].includes(videoTier(pair.video)));
   if (identity.tier === undefined) return selectFallback(available);
   const sameTier = available.filter(pair => videoTier(pair.video) === identity.tier);
   const first = sameTier.find(pair => videoFingerprint(pair.video) === identity.videoKey);
@@ -808,7 +838,7 @@ async function vodAudio(type, id, settings, deadline) {
       try {
         const source = await probe({ url, headers: {}, label: 'IPTV VOD', addonHost: 'IPTV VOD',
           size: 0, displaySize: 0, cachedDebridVideo: false }, signal);
-        if (source.tracks.some(track => track.codec_type === 'audio' && audioPriority(track, 'pt-BR') >= 4)) verified.push(source);
+        if (source.tracks.some(track => track.codec_type === 'audio' && audioPriority(track, settings.language) > 0)) verified.push(source);
       } catch (error) {
         if (signal.aborted) break;
         console.warn('[vod] sondagem: %s', failureReason(error));
@@ -861,8 +891,7 @@ async function findSources(type, id, settings, budget = 9500, early = true, onPr
         budgetAvailable(stream, largeLimit));
       const available = direct.some(queue => queue.pending.some(stream => !stream.audioReserve) || !queue.loaded) ? direct : queues;
       const primary = queues.flatMap(queue => queue.pending.filter(stream => !stream.audioReserve));
-      const reserveAllowed = !primary.length && upstreamCount === queues.length &&
-        !rank(verified, settings.language).some(pair => [1080, 2160].includes(videoTier(pair.video)));
+      const reserveAllowed = primary.length > 0 || verified.some(source => source.cachedDebridVideo) || upstreamCount === queues.length;
       const candidates = queues.flatMap(queue => queue.pending
         .filter(stream => !isQuarantined(stream.url) && (stream.audioReserve ? reserveAllowed : (available.includes(queue) || stream.cachePriority || heavyVideo(stream) || heavyFullHD(stream))))
         .map(stream => ({ queue, stream })));
@@ -889,7 +918,8 @@ async function findSources(type, id, settings, budget = 9500, early = true, onPr
       const fastFullHD = drainingHeavy ? undefined : readyCandidates.find(({ stream }) =>
         stream.resolutionHint === 1080 && !isLarge(stream));
       const cachedAudio = readyCandidates.filter(({ stream }) => stream.preferredAudio && !stream.audioReserve);
-      const ordered = new Set([...cachedAudio, ...library, ...priority, audio, fastFullHD, direct4K, fullHD, video, ...heavyCandidates, ...readyCandidates]
+      const reserveAudio = readyCandidates.find(({ stream }) => stream.audioReserve);
+      const ordered = new Set([reserveAudio, ...cachedAudio, ...library, ...priority, audio, fastFullHD, direct4K, fullHD, video, ...heavyCandidates, ...readyCandidates]
         .filter(Boolean));
       const batch = [];
       const slots = awaitingAudio || awaitingVideo ? 1 : probeBatchSize;
@@ -947,7 +977,8 @@ async function findSources(type, id, settings, budget = 9500, early = true, onPr
                   queues.some(queue => queue.pending.some(stream => stream.libraryPriority &&
                     budgetAvailable(stream, largeLimit)));
                 if (!waitingForLibrary && !waitingFor4K && !waitingForPreferred && !(waitingForHeavy && fullHD && lightFullHD(fullHD.pair)) &&
-                    options.length >= 3) finish();
+                    options.length >= 3 && upstreamCount === queues.length && !active &&
+                    !queues.some(queue => queue.pending.some(candidate => candidate.audioReserve || candidate.preferredAudio))) finish();
               }
             }
             pump();
@@ -977,7 +1008,7 @@ async function findSources(type, id, settings, budget = 9500, early = true, onPr
               const parsedURL = sourceURL(stream.url);
               const url = parsedURL.href;
               const cached = announcedCached(stream, release);
-              const reserve = !cached && audioReserve(stream, release, queue.role, queue.host, parsedURL);
+              const reserve = !cached && audioReserve(stream, release, parsedURL);
               const otherDebridVideo = additionalCachedVideo(stream, release, parsedURL);
               if (!cached && !reserve && !otherDebridVideo) { rejectedCache++; continue; }
               const videoOnly = otherDebridVideo && !cached && !reserve;
@@ -996,7 +1027,7 @@ async function findSources(type, id, settings, budget = 9500, early = true, onPr
                 libraryPriority: queue.role === 'proxy' && torBoxLibrary(release),
                 cachePriority: torBoxLibrary(release) ? 2 : Number(immediateCacheLabel(release)),
                 infoHash: typeof stream.infoHash === 'string' ? stream.infoHash.trim().toLowerCase() : '',
-                preferredAudio: !videoOnly && (reserve || queue.role === 'fenix' || portugueseHint.test(release)),
+                preferredAudio: reserve || queue.role === 'fenix' || portugueseHint.test(release) || dubbedAudioHint.test(release),
                 directVideo: ['torrentio', 'comet'].includes(queue.role) && addonRole(new URL(url).hostname) !== 'proxy',
                 preferredVideo: (queue.role === 'torrentio' || queue.role === 'comet') &&
                   resolutionHint(label + ' ' + filename) >= 1080 });
@@ -1004,7 +1035,7 @@ async function findSources(type, id, settings, budget = 9500, early = true, onPr
           }
           const total = settings.candidateQuota ?? 15;
           const quota = Math.floor(total / queues.length) + Number(index < total % queues.length);
-          const reserves = batch.filter(stream => stream.audioReserve).slice(0, quota);
+          const reserves = batch.filter(stream => stream.audioReserve).slice(0, Math.max(1, quota));
           const primary = batch.filter(stream => !stream.audioReserve);
           queue.pending = selectProbeCandidates(primary, quota);
           const preferredAudio = primary.filter(stream => stream.preferredAudio)
@@ -1162,11 +1193,13 @@ const syncCachePath = join(dataDir, 'audio-sync-cache.json');
 const syncCache = new Map();
 const syncCacheLimit = 2000;
 const syncWindowMarker = 'wide-window-v1';
-const syncSampleSeconds = 16;
+const syncSampleSeconds = 25;
+const syncPcmRate = 8000;
+const syncAnalysisTimeoutMs = 8000;
 const syncMaxLag = 300;
 const syncInflight = new Map();
 let syncCacheWrite = Promise.resolve();
-let measuringAudioSync = false;
+let syncAnalysisTail = Promise.resolve();
 
 function persistSyncCache() {
   const temporary = syncCachePath + '.tmp';
@@ -1195,7 +1228,7 @@ try {
 }
 
 function soundEnvelope(pcm) {
-  const frameBytes = 400; // 50 ms of mono PCM16 at 4 kHz.
+  const frameBytes = syncPcmRate / 20 * 2; // 50 ms of mono PCM16.
   const envelope = [];
   let sum = 0, squares = 0;
   for (let start = 0; start + frameBytes <= pcm.length; start += frameBytes) {
@@ -1215,21 +1248,22 @@ function soundEnvelope(pcm) {
   envelope[0] = 0;
   for (let i = 1; i < envelope.length; i++) {
     const current = (envelope[i] - mean) * scale;
-    envelope[i] = Math.max(0, current - previous);
+    envelope[i] = 0.65 * Math.max(0, current - previous) + 0.35 * current;
     previous = current;
   }
   return envelope;
 }
 
 function sampleAudioOffset(reference, dub) {
-  if (reference.length < 320 || dub.length < 320) return null;
+  const minimumFrames = syncSampleSeconds * 20 - 10;
+  if (reference.length < minimumFrames || dub.length < minimumFrames) return null;
   const scores = [];
   for (let lag = -syncMaxLag; lag <= syncMaxLag; lag++) {
     let a = 0, b = 0, aa = 0, bb = 0, ab = 0;
     const first = Math.max(0, -lag);
     const end = Math.min(reference.length, dub.length - lag);
     const count = end - first;
-    if (count < 20) continue;
+    if (count < 180) continue;
     for (let i = first; i < end; i++) {
       const x = reference[i], y = dub[i + lag];
       a += x; b += y; aa += x * x; bb += y * y; ab += x * y;
@@ -1238,8 +1272,7 @@ function sampleAudioOffset(reference, dub) {
     const varianceB = bb - b * b / count;
     if (varianceA < count * 0.01 || varianceB < count * 0.01) continue;
     const score = (ab - a * b / count) / Math.sqrt(varianceA * varianceB);
-    // Short overlaps at the search edges need stronger evidence.
-    if (score >= (count < 80 ? 0.8 : 0.5)) scores.push({ lag, score });
+    if (score >= (count < 240 ? 0.65 : 0.5)) scores.push({ lag, score });
   }
   scores.sort((a, b) => b.score - a.score);
   const best = scores[0];
@@ -1251,7 +1284,7 @@ function consensusOffset(samples) {
   const ordered = samples.filter(Number.isInteger).sort((a, b) => a - b);
   let group = [];
   for (const first of ordered) {
-    const cluster = ordered.filter(lag => lag >= first && lag - first <= 2);
+    const cluster = ordered.filter(lag => lag >= first && lag - first <= 3);
     if (cluster.length > group.length) group = cluster;
   }
   if (group.length < 3) return null;
@@ -1263,13 +1296,14 @@ async function syncPcm(media, track, start, signal) {
   const { stdout } = await exec(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin',
     ...inputOptions(1000000, 1000000, 2000000), ...tlsInputOptions(media.url), ...ffHeaders(media.headers),
     '-ss', start.toFixed(3), '-i', media.url, '-map', '0:' + track.index,
-    '-t', String(syncSampleSeconds), '-af', 'lowpass=f=350,aresample=4000', '-ac', '1', '-ar', '4000', '-f', 's16le', 'pipe:1'],
-  { signal, encoding: 'buffer', maxBuffer: 256 * 1024, windowsHide: true });
+    '-t', String(syncSampleSeconds), '-af', 'highpass=f=300,lowpass=f=3000,aresample=' + syncPcmRate,
+    '-ac', '1', '-ar', String(syncPcmRate), '-f', 's16le', 'pipe:1'],
+  { signal, encoding: 'buffer', maxBuffer: 512 * 1024, windowsHide: true });
   return soundEnvelope(stdout);
 }
 
 async function measurePairSync(video, audio, reference, duration) {
-  const signal = AbortSignal.timeout(1200);
+  const signal = AbortSignal.timeout(syncAnalysisTimeoutMs);
   try {
     const [original, dub] = await Promise.all([resolveMedia(video.source, signal),
       video.source === audio.source ? undefined : resolveMedia(audio.source, signal)]);
@@ -1285,27 +1319,21 @@ async function measurePairSync(video, audio, reference, duration) {
   } catch { return null; }
 }
 
-function audioAdjustment(job, { video, audio, duration, difference }) {
+function audioAdjustment(job, { video, audio, duration }) {
   const manual = job.sourceOffsets.get(audio.source.addonManifest) || 0;
   if (manual || job.audioOffsetSeconds) return job.audioOffsetSeconds + manual;
-  if (!Number.isFinite(duration) || duration < syncSampleSeconds) return 0;
+  if (video.source === audio.source || !Number.isFinite(duration) || duration < syncSampleSeconds) return 0;
   const originals = originalAudioTracks(video, audio).filter(track => !track.disposition?.comment);
-  const reference = originals.find(track => !audioPriority(track, 'pt-BR')) || originals[0];
+  const reference = originals.find(track => audioLanguage(track) !== audioLanguage(audio.track)) || originals[0];
   if (!reference) return 0;
-  const key = createHash('sha256').update(JSON.stringify(['onset-lowpass-350-v1', probeCacheKey(video.source), reference.index,
+  const key = createHash('sha256').update(JSON.stringify(['voice-band-300-3000-onset-v1', probeCacheKey(video.source), reference.index,
     probeCacheKey(audio.source), audio.track.index])).digest('hex');
   if (syncCache.has(key)) return syncCache.get(key);
-  if (!(difference >= 1.5)) return 0;
   job.syncOffsets ??= new Map();
   if (job.syncOffsets.has(key)) return job.syncOffsets.get(key);
   let result = syncInflight.get(key);
   if (!result) {
-    if (measuringAudioSync) {
-      job.syncOffsets.set(key, 0);
-      return 0;
-    }
-    measuringAudioSync = true;
-    result = measurePairSync(video, audio, reference, duration).then(offset => {
+    result = syncAnalysisTail.then(() => job.controller.signal.aborted ? null : measurePairSync(video, audio, reference, duration)).then(offset => {
       if (offset === null) return 0;
       syncCache.set(key, offset);
       if (syncCache.size > syncCacheLimit) syncCache.delete(syncCache.keys().next().value);
@@ -1313,8 +1341,8 @@ function audioAdjustment(job, { video, audio, duration, difference }) {
       return offset;
     }).finally(() => {
       syncInflight.delete(key);
-      measuringAudioSync = false;
     });
+    syncAnalysisTail = result.catch(() => {});
     syncInflight.set(key, result);
   }
   job.syncOffsets.set(key, result);
@@ -1359,17 +1387,16 @@ function originalAudioOptions(originals) {
     const specifier = ':a:' + (i + 1);
     return ['-map', '0:' + track.index, '-c' + specifier, 'aac', '-b' + specifier, '192k',
       '-ac' + specifier, '2', '-ar' + specifier, '48000', '-disposition' + specifier, '0',
-      '-metadata:s' + specifier, 'language=' + (track.tags?.language || 'und')];
+      '-metadata:s' + specifier, 'language=' + muxTrackLanguage(track)];
   });
 }
 
-function audioRenditions(originals) {
+function audioRenditions(originals, selected) {
   if (!originals.length) return [];
-  return [{ language: 'pt-BR', name: 'Português (Brasil)' }, ...originals.map((track, index) => {
-    const tag = String(track.tags?.language || '').toLowerCase();
-    const language = ({ eng: 'en', por: 'pt', spa: 'es', fra: 'fr', fre: 'fr', deu: 'de', ger: 'de', jpn: 'ja' })[tag] ||
-      (/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/.test(tag) ? tag : 'und');
-    const title = track.tags?.title || (language === 'en' ? 'English' : 'Original');
+  const primary = audioLanguage(selected);
+  return [{ language: primary, name: audioLanguageName(primary) }, ...originals.map((track, index) => {
+    const language = audioLanguage(track);
+    const title = track.tags?.title || audioLanguageName(language);
     const name = String(title).replace(/["\x00-\x1f\x7f]/g, ' ').trim().slice(0, 80) || 'Original';
     return { language, name: name + ' (' + (index + 1) + ')' };
   })];
@@ -1382,8 +1409,8 @@ async function mux(job, combination, generation) {
   let offset = requestedOffset;
   const initial = !job.ready;
   const adjustment = await audioAdjustment(job, combination);
-  const originals = job.ptBrOnlyMode ? [] : originalAudioTracks(video, audio);
-  const renditions = audioRenditions(originals);
+  const originals = job.audioMode !== 'all' ? [] : originalAudioTracks(video, audio);
+  const renditions = audioRenditions(originals, audio.track);
   if (!initial && JSON.stringify(job.renditions) !== JSON.stringify(renditions)) return false;
   let sameInput = video.source === audio.source;
   let muxAdjustment = adjustment;
@@ -1428,7 +1455,7 @@ async function mux(job, combination, generation) {
     ...(requestedOffset && !job.forceDirectRemux ? ['-c:v', ['hevc', 'h265', 'av1'].includes(video.track.codec_name) ? 'libx265' : 'libx264',
       '-preset', 'ultrafast', '-crf', '18', '-force_key_frames', 'expr:gte(t,n_forced*3)'] : ['-c:v', 'copy']),
     ...muxAudioOptions(audio.track, muxAdjustment, offset > 0, true, directSeek ? offset - requestedOffset : 0),
-    '-disposition:a:0', 'default', '-metadata:s:a:0', 'language=por', ...originalAudioOptions(originals),
+    '-disposition:a:0', 'default', '-metadata:s:a:0', 'language=' + muxTrackLanguage(audio.track), ...originalAudioOptions(originals),
     '-avoid_negative_ts', 'make_zero', '-max_muxing_queue_size', '1024', '-shortest', '-f', 'hls', '-hls_time', '3',
     '-hls_list_size', '0', '-hls_segment_type', 'mpegts', '-hls_playlist_type', 'event', '-hls_flags', 'temp_file',
     ...hlsVariants, '-hls_segment_filename', join(job.directory, prefix + (splitAudio ? '%v-' : '') + '%06d.ts'),
@@ -1593,7 +1620,7 @@ function playbackIdentity(token) {
 function newJob(identity, pairs = []) {
   const sourceOffsets = new Map((config.sources || []).filter(row => row.enabled && row.url &&
     Number.isFinite(row.audioOffsetSec) && Math.abs(row.audioOffsetSec) <= 2).map(row => [row.url, row.audioOffsetSec]));
-  return { ...identity, clients: new Set(), ptBrOnlyMode: config.ptBrOnlyMode !== false, forceDirectRemux: config.forceDirectRemux !== false, audioOffsetSeconds: config.audioOffsetSeconds || 0, sourceOffsets, pairs: selectFallback(pairs), segments: [], files: new Set(),
+  return { ...identity, clients: new Set(), audioMode: selectedAudioMode(config), forceDirectRemux: config.forceDirectRemux !== false, audioOffsetSeconds: config.audioOffsetSeconds || 0, sourceOffsets, pairs: selectFallback(pairs), segments: [], files: new Set(),
     localAudio: new Map(), controller: new AbortController(), seconds: identity.startAt || 0, target: 8, generationBase: randomBytes(5).readUIntBE(0, 5), touched: Date.now() };
 }
 
@@ -1639,7 +1666,7 @@ function initVod(job, pair) {
       pair.duration - job.seconds > 24 * 60 * 60) return false;
   const { video, audio, duration } = pair;
   job.vod = { pair, chunks: new Map(), count: Math.ceil((duration - job.seconds) / vodSegmentSeconds) };
-  job.renditions = job.ptBrOnlyMode ? [] : audioRenditions(originalAudioTracks(video, audio));
+  job.renditions = job.audioMode !== 'all' ? [] : audioRenditions(originalAudioTracks(video, audio), audio.track);
   job.subtitleSource = { source: video.source, duration, offset: job.seconds };
   job.ready = true;
   return true;
@@ -1682,7 +1709,7 @@ async function generateVodChunk(job, rendition, index, file) {
     '-preset', 'ultrafast', '-crf', '18'] : [];
   const audioArgs = audioTrack ? ['-map', audioInput + ':' + audioTrack.index,
     ...muxAudioOptions(audioTrack, withDub ? Math.max(0, adjustment - at) : 0, true, withDub),
-    '-metadata:s:a:0', 'language=' + (withDub ? 'por' : audioTrack.tags?.language || 'und')] : [];
+    '-metadata:s:a:0', 'language=' + muxTrackLanguage(audioTrack)] : [];
   const prefix = file.slice(0, -3);
   const playlist = join(job.directory, prefix + '.m3u8');
   const segment = join(job.directory, file);
@@ -1776,7 +1803,7 @@ async function start(job) {
     const cached = searches.get(job.type + '/' + job.id);
     if (cached && cached.expiry >= Date.now()) job.pairs = playbackPairs(await cached.result, job);
     if (!job.forceDirectRemux && !job.pairs.length) {
-      job.pairs = playbackPairs(await findSources(job.type, job.id, job.ptBrOnlyMode ? { ...config, language: 'pt-BR' } : config, 9000, false), job);
+      job.pairs = playbackPairs(await findSources(job.type, job.id, { ...config, language: job.audioMode }, 9000, false), job);
     }
     job.directory = await createSessionDirectory();
     diskMonitor = watchTempSpace(job);
@@ -1817,7 +1844,7 @@ async function start(job) {
     }
     if (await tryPairs(job.pairs)) return;
     if (!job.ready && active()) {
-      const refreshed = await findSources(job.type, job.id, job.ptBrOnlyMode ? { ...config, language: 'pt-BR' } : config, 9000, false);
+      const refreshed = await findSources(job.type, job.id, { ...config, language: job.audioMode }, 9000, false);
       const pairs = playbackPairs(refreshed, job);
       if (!job.pairs.length) job.pairs = pairs;
       await tryPairs(pairs);
@@ -1858,11 +1885,17 @@ function manifestURL(value) {
 }
 
 function readConfiguration(input) {
-  if (!['pt-BR', 'pt-PT'].includes(input.language)) throw new Error('Selecione um idioma válido.');
-  const next = { ...config, language: input.language };
+  if (input.language !== undefined && !['pt-BR', 'pt-PT'].includes(input.language)) throw new Error('Selecione um idioma válido.');
+  const next = { ...config, language: input.language ?? config.language };
   if (input.ptBrOnlyMode !== undefined) {
     if (typeof input.ptBrOnlyMode !== 'boolean') throw new Error('Modo PT-BR invalido.');
     next.ptBrOnlyMode = input.ptBrOnlyMode;
+    next.audioMode = input.ptBrOnlyMode ? 'pt-BR' : 'all';
+  }
+  if (input.audioMode !== undefined) {
+    if (![...exclusiveAudioModes, 'all'].includes(input.audioMode)) throw new Error('Idioma de audio invalido.');
+    next.audioMode = input.audioMode;
+    next.ptBrOnlyMode = input.audioMode === 'pt-BR';
   }
   if (input.tempDirPath !== undefined) {
     if (typeof input.tempDirPath !== 'string' || input.tempDirPath.length > 1024 || /[\x00-\x1f]/.test(input.tempDirPath)) {
@@ -1947,7 +1980,7 @@ function televisionStream(option, origin, type, id) {
   const format = tier === 2160 ? (hdr10 ? ' HDR10' : sdr ? ' SDR' : '') : '';
   const size = sizeLabel(source.displaySize || displaySizeFromAddon(source.label || ''));
   const warning = pair.difference > 2.5 ? ' [~' + Number(pair.difference.toFixed(1)) + 's diff]' : '';
-  const title = 'Português · ' + quality + ' · ' + (size || 'Tamanho indisponível') + warning;
+  const title = audioLanguageName(audioLanguage(pair.audio.track)) + ' · ' + quality + ' · ' + (size || 'Tamanho indisponível') + warning;
   const codec = { hevc: 'HEVC', h265: 'HEVC', h264: 'H.264', av1: 'AV1', mpeg2video: 'MPEG-2' };
   const addonNames = { torrentio: 'Torrentio', comet: 'Comet', proxy: 'AIOStreams/Meteor', fenix: 'FenixFlix' };
   const addonName = media => {
@@ -1965,7 +1998,7 @@ function televisionStream(option, origin, type, id) {
   return {
     name: 'MeuStreamMux ⚡\n' + quality + format, title,
     description: [title, '🎬 ' + (releaseLine || 'Release indisponível'),
-      '🔊 Áudio: Português (' + channels + ') · Fonte Áudio: ' + addonName(audioSource),
+      '🔊 Áudio: ' + audioLanguageName(audioLanguage(audioTrack)) + ' (' + channels + ') · Fonte Áudio: ' + addonName(audioSource),
       '📦 Vídeo: ' + (codec[track.codec_name] || track.codec_name || 'Codec indisponível') +
         ' · Fonte Vídeo: ' + addonName(source)].join('\n'),
     url: origin + '/hls/' + playbackToken(type, id, option) + '/index.m3u8',
@@ -2122,7 +2155,7 @@ const server = http.createServer(async (req, res) => {
           const next = readConfiguration(input);
           await writeFile(stateFile + '.tmp', JSON.stringify(next, null, 2), { mode: 0o600 });
           await rename(stateFile + '.tmp', stateFile);
-          const changed = (config.ptBrOnlyMode !== false) !== (next.ptBrOnlyMode !== false) || config.language !== next.language || config.vodM3u !== next.vodM3u ||
+          const changed = selectedAudioMode(config) !== selectedAudioMode(next) || config.language !== next.language || config.vodM3u !== next.vodM3u ||
             JSON.stringify(config.addons) !== JSON.stringify(next.addons);
           config = next;
           if (changed) searches.clear();
@@ -2135,7 +2168,7 @@ const server = http.createServer(async (req, res) => {
         sources: config.sources || null, profile: config.profile || { mode: 'default', maxGB: null },
         version: manifest.version, vodM3u: config.vodM3u || '', audioOffsetSeconds: config.audioOffsetSeconds || 0,
         maxConcurrentStreams: maxStreams(), forceDirectRemux: config.forceDirectRemux !== false,
-        ptBrOnlyMode: config.ptBrOnlyMode !== false,
+        audioMode: selectedAudioMode(config), ptBrOnlyMode: selectedAudioMode(config) === 'pt-BR',
         tempDirPath: configuredTempDir(),
         links: manifestLinks(config.token)
       });
@@ -2190,7 +2223,7 @@ const server = http.createServer(async (req, res) => {
       if (!search || search.expiry < Date.now()) {
         for (const [key, entry] of searches) if (entry.expiry < Date.now()) searches.delete(key);
         if (searches.size >= 12) return json(res, 503, { streams: [] });
-        const settings = config.ptBrOnlyMode === false ? config : { ...config, language: 'pt-BR' };
+        const settings = { ...config, language: selectedAudioMode(config) };
         let preview = [];
         let passedDeadline = false;
         const discovery = findSources(type, id, settings, 60000, true, pairs => {
@@ -2222,7 +2255,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { streams: [] });
       }
       const origin = isLocal(req) ? 'http://127.0.0.1:' + port : req.headers.host === new URL(lanOrigin).host ? lanOrigin : publicOrigin;
-      const response = { streams: streamOptions(visiblePairs(config.ptBrOnlyMode === false ? pairs : pairs.filter(pair => audioPriority(pair.audio.track, 'pt-BR') >= 4), config.profile))
+      const response = { streams: streamOptions(visiblePairs(pairs.filter(pair => audioPriority(pair.audio.track, selectedAudioMode(config)) > 0), config.profile))
         .map(option => televisionStream(option, origin, type, id)) };
       if (!response.streams.length) {
         console.log('[stream] %s: %d pares verificados, nenhum elegível para as vagas do perfil', identifier, pairs.length);
@@ -2295,7 +2328,7 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'GET') job.endSent = true;
         return json(res, 502, { error: 'A reprodução foi interrompida antes do fim.' });
       }
-      const subtitles = !job.ptBrOnlyMode && job.subtitleSource ? subtitleTracks(job.subtitleSource.source) : [];
+      const subtitles = job.audioMode === 'all' && job.subtitleSource ? subtitleTracks(job.subtitleSource.source) : [];
       const audioGroup = job.renditions || [];
       if (file === 'index.m3u8' && (audioGroup.length || subtitles.length)) {
         const master = ['#EXTM3U', '#EXT-X-VERSION:3', ...audioGroup.map(({ language, name }, i) =>
@@ -2330,7 +2363,7 @@ const server = http.createServer(async (req, res) => {
     const subtitle = /^sub-(\d+)\.(m3u8|vtt)$/.exec(file);
     if (subtitle) {
       const media = job.subtitleSource;
-      const track = !job.ptBrOnlyMode && media && subtitleTracks(media.source).find(item => item.index === Number(subtitle[1]));
+      const track = job.audioMode === 'all' && media && subtitleTracks(media.source).find(item => item.index === Number(subtitle[1]));
       if (!track) return json(res, 404, {});
       const playlistRequest = subtitle[2] === 'm3u8';
       const duration = Math.max(0.001, media.duration - media.offset);
