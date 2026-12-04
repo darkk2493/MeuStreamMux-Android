@@ -40,7 +40,7 @@ Para manter os links salvos ao atualizar, escolha o mesmo canal da instalação 
 
 ```mermaid
 flowchart LR
-    A["Vídeo 4K HDR ou 1080p + áudio PT-BR"] --> B["Sondagem FFprobe · cache de 24 h"]
+    A["Vídeo 4K HDR ou 1080p + áudio PT-BR / ES-LAT / EN"] --> B["Sondagem FFprobe · cache de 24 h"]
     B --> C["Sincronização e travamento de PTS"]
     C --> D["Remux direto HLS · vídeo sem recodificação"]
     D --> E["Nuvio no celular ou Smart TV · Wi-Fi / LAN"]
