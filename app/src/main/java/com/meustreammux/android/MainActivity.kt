@@ -32,6 +32,8 @@ class MainActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private var visible = false
+    private var checkingEngine = false
+    private var launchError: String? = null
     private var configLoaded = false
     private val appBackground = Color.rgb(9, 14, 23)
     private val surface = Color.rgb(17, 27, 43)
@@ -60,14 +62,17 @@ class MainActivity : Activity() {
 
     private val poll = object : Runnable {
         override fun run() {
-            if (!visible) return
+            if (!visible || checkingEngine) return
+            checkingEngine = true
             io.execute {
-                val links = if (MuxBackgroundService.enabled) loadLinks() else null
-                val connection = localConnection()
+                val health = if (MuxBackgroundService.enabled) checkEngine() else null
+                val connection = runCatching { localConnection() }.getOrDefault(Connection(false, null))
                 main.post {
+                    checkingEngine = false
                     if (!visible || isDestroyed) return@post
-                    render(links, connection)
-                    main.postDelayed(this, 1000)
+                    render(health, connection)
+                    main.removeCallbacks(this)
+                    main.postDelayed(this, if (MuxBackgroundService.enabled && health?.online != true) 250 else 1000)
                 }
             }
         }
@@ -237,26 +242,53 @@ class MainActivity : Activity() {
         if (MuxBackgroundService.enabled) {
             stopService(intent)
         } else {
+            launchError = null
+            try {
+                startForegroundService(intent)
+            } catch (error: RuntimeException) {
+                launchError = MuxBackgroundService.safeLog(error.message ?: error.javaClass.simpleName)
+                render(null)
+                return
+            }
             if (Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
                 !getPreferences(MODE_PRIVATE).getBoolean("notification-asked", false)) {
                 getPreferences(MODE_PRIVATE).edit().putBoolean("notification-asked", true).apply()
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 12)
             }
-            startForegroundService(intent)
         }
+        main.removeCallbacks(poll)
+        main.post(poll)
     }
 
-    private fun loadLinks(): JSONObject? {
-        val c = URL("$local/api/config").openConnection(Proxy.NO_PROXY) as HttpURLConnection
-        return try {
+    private fun readServerJson(path: String): JSONObject {
+        val c = URL("$local$path").openConnection(Proxy.NO_PROXY) as HttpURLConnection
+        try {
             c.connectTimeout = 800
             c.readTimeout = 1000
-            if (c.responseCode != 200) null else {
-                val data = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-                if (data.optString("version") == "1.4.0" && data.optBoolean("ready")) data.optJSONObject("links") else null
+            val status = c.responseCode
+            check(status == 200) { "$path respondeu HTTP $status." }
+            return JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+        } finally { c.disconnect() }
+    }
+
+    private data class EngineHealth(val online: Boolean, val links: JSONObject? = null, val detail: String? = null)
+
+    private fun checkEngine(): EngineHealth {
+        try {
+            check(readServerJson("/manifest.json").optString("id") == "local.meustreammux") {
+                "A porta 7000 respondeu com outro aplicativo."
             }
-        } catch (_: Exception) { null } finally { c.disconnect() }
+        } catch (error: Exception) {
+            return EngineHealth(false, detail = MuxBackgroundService.safeLog(error.message ?: error.javaClass.simpleName))
+        }
+        return try {
+            val data = readServerJson("/api/config")
+            EngineHealth(true, data.optJSONObject("links"),
+                if (data.optBoolean("ready")) null else "FFmpeg ou FFprobe indisponivel. Confira os logs.")
+        } catch (error: Exception) {
+            EngineHealth(true, detail = MuxBackgroundService.safeLog(error.message ?: error.javaClass.simpleName))
+        }
     }
 
     private data class Connection(val wifi: Boolean, val ipv4: String?)
@@ -280,7 +312,7 @@ class MainActivity : Activity() {
         return Connection(wifi, wifiIp ?: ethernetIp)
     }
 
-    private fun render(links: JSONObject?, connection: Connection = Connection(false, null)) {
+    private fun render(health: EngineHealth?, connection: Connection = Connection(false, null)) {
         val text = MuxBackgroundService.lastLogs().ifBlank { "Nenhum registro nesta sessão." }
         if (logs.text.toString() != text) {
             val follow = !logScroll.canScrollVertically(1)
@@ -289,13 +321,17 @@ class MainActivity : Activity() {
                 logScroll.scrollTo(0, (logs.height - logScroll.height).coerceAtLeast(0))
             }
         }
-        localLink = links?.optString("local")?.takeIf { it.isNotEmpty() }
-        lanLink = links?.optString("lan")?.takeIf { value ->
+        val running = MuxBackgroundService.enabled
+        val online = running && health?.online == true
+        localLink = if (online) health?.links?.optString("local")?.takeIf { it.isNotEmpty() }
+            ?: "$local/manifest.json" else null
+        val configuredLan = if (online) health?.links?.optString("lan")?.takeIf { value ->
             val host = Uri.parse(value).host.orEmpty()
             host.isNotEmpty() && host != "localhost" && !host.startsWith("127.")
-        }
-        val running = MuxBackgroundService.enabled
-        val online = localLink != null
+        } else null
+        val localPath = localLink?.let { Uri.parse(it).encodedPath }
+        lanLink = configuredLan ?: connection.ipv4?.takeIf { localPath != null }?.let { "http://$it:7000$localPath" }
+        val detail = launchError ?: health?.detail
         val badge = when {
             online -> "Servidor Ativo • Porta 7000"
             running -> "Iniciando • Porta 7000"
@@ -312,7 +348,8 @@ class MainActivity : Activity() {
             MuxBackgroundService.message == "Servidor desligado" -> "○ Motor & Porta 7000 · Parado"
             else -> "○ Motor & Porta 7000 · Parado · ${MuxBackgroundService.message}"
         }
-        motor.setTextColor(if (online) mint else muted)
+        if (detail != null) motor.append(" | $detail")
+        motor.setTextColor(if (online && detail == null) mint else muted)
         val ip = connection.ipv4
         network.text = when {
             connection.wifi -> "● Wi-Fi conectado · IP local: ${ip ?: "indisponível"}"
