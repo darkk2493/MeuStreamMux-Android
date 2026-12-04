@@ -18,9 +18,12 @@ O MeuStreamMux combina vídeo 4K HDR ou 1080p com uma dublagem PT-BR compatível
 ## Instalação rápida · v1.2.0
 
 > [!TIP]
-> **Fire TV, Google TV e TV Box · Downloader (AFTVnews)**  
-> **Código Downloader: `5098651`** 
-> > Digite o código `5098651` no aplicativo Downloader para baixar o APK universal da v1.2.0 diretamente (ou baixe pela página de [Releases do MeuStreamMux-Android](https://github.com)).
+> **Fire TV, Google TV e TV Box · Downloader (AFTVnews)**
+> **Código Downloader:** `5098651` · **Link direto (Navegador / Celular):** [aftv.news/5098651](https://aftv.news)
+>
+> Digite apenas `5098651` dentro do aplicativo **Downloader** na TV, ou abra **[aftv.news/5098651](https://aftv.news)** direto no navegador do celular para baixar o APK universal da v1.2.0 (ou acesse a página de [Releases do MeuStreamMux-Android](https://github.com)).
+
+
 
 
 **Na TV ou TV Box**
