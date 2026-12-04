@@ -57,7 +57,7 @@ class MuxBackgroundService : Service() {
         if (enabled) return START_NOT_STICKY
         val notification = foregroundNotification()
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(7000, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            startForeground(7000, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
             startForeground(7000, notification)
         }
@@ -199,9 +199,9 @@ class MuxBackgroundService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), immutable)
         val stop = PendingIntent.getService(this, 1, Intent(this, MuxBackgroundService::class.java).setAction(STOP), immutable)
         return Notification.Builder(this, "mux")
-            .setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle("MeuStreamMux")
-            .setContentText("Servidor local · porta 7000").setOngoing(true).setContentIntent(open)
-            .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Desligar", stop).build())
+            .setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle("MeuStreamMux Ativo")
+            .setContentText("Servidor rodando na porta 7000").setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open)
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Parar Servidor", stop).build())
             .build()
     }
 

@@ -19,6 +19,7 @@ input::placeholder,textarea::placeholder{color:#8092ac}
 label{display:block;font-weight:650;margin-bottom:5px}
 input[type=range]{width:100%;accent-color:#3393ff;margin:8px 0}
 code{color:#b9e8ff}
+#search-complete{height:auto;min-height:0;padding-top:8px;padding-bottom:0;color:var(--green);font-size:12px}
 .topbar{background:#0e1522;border-bottom:1px solid var(--line)}
 .top-inner,.layout,.save-inner{max-width:1320px;margin:auto;padding-inline:clamp(14px,3vw,40px)}
 .top-inner{min-height:88px;padding-block:16px;display:flex;align-items:center;justify-content:space-between;gap:16px}
@@ -36,7 +37,7 @@ code{color:#b9e8ff}
 .button.primary{background:#2366e8;color:#fff;border-color:#377bff}.button.danger{color:#ffb3be}
 .button.subtle{background:transparent;color:var(--muted)}
 .layout{display:grid;grid-template-columns:222px minmax(0,1fr);gap:clamp(20px,4vw,52px);padding-top:32px}
-main{min-width:0}.sidebar{border-right:1px solid var(--line);padding:8px 16px 0 0}
+main{min-width:0;padding-bottom:clamp(24px,4vh,44px)}.sidebar{border-right:1px solid var(--line);padding:8px 16px 0 0}
 .nav-label{font-size:11px;text-transform:uppercase;letter-spacing:.11em;color:var(--muted);padding:0 10px 10px}
 .tabs{display:grid;gap:5px}
 .tabs button{display:flex;align-items:center;gap:9px;text-align:left;white-space:nowrap;border:1px solid transparent;color:var(--muted);border-radius:9px;padding:10px;background:transparent;font-weight:650}
@@ -59,6 +60,7 @@ h3{font-size:16px;letter-spacing:-.015em}.hint{font-size:12px;color:var(--muted)
 .source-title label,.source-title strong{margin:0;overflow-wrap:anywhere}
 .source-tag{border-color:#2b415d;background:#17273c}.source-tag[data-role=audio]{color:#a8f4d5}
 .source>input[type=url]{font-size:12px;text-overflow:ellipsis}
+.source-options summary{cursor:pointer;color:var(--muted);font-size:13px}.source-options label{margin-top:8px}.source-options input{max-width:145px}
 .source-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .source-foot .button{min-height:31px;padding:4px 9px;font-size:12px}
 .source-result{display:inline-flex;gap:6px;align-items:center;color:var(--muted);font-size:12px}
@@ -84,10 +86,11 @@ dialog::backdrop{background:#040710c9}dialog form{display:grid;gap:10px}
 <body>
 <header class="topbar">
   <div class="top-inner">
-    <div class="brand"><img src="/logo.svg" alt="" width="52" height="52"><div><h1>MeuStreamMux</h1><span class="brand-meta">Dual-Stream Muxing <span id="version">1.4.0</span></span></div></div>
+    <div class="brand"><img src="/logo.svg" alt="" width="52" height="52"><div><h1>MeuStreamMux</h1><span class="brand-meta">Dual-Stream Muxing <span id="version">1.5.0</span></span></div></div>
     <div class="top-actions"><span class="status" id="server-status" data-online="false"><i></i><span>Verificando servidor</span></span><button type="button" id="open-vlc" class="button secondary"><span aria-hidden="true">▶</span> Abrir VLC (Último Stream)</button></div>
   </div>
 </header>
+<div class="top-inner" id="search-complete" role="status" hidden>Busca em segundo plano concluída — atualize a lista no Nuvio!</div>
 <div class="layout">
   <nav class="sidebar" aria-label="Configuração">
     <div class="nav-label">Configuração</div>
@@ -114,33 +117,38 @@ dialog::backdrop{background:#040710c9}dialog form{display:grid;gap:10px}
         </ol>
         <div class="section-head"><h3>Gerenciador de Fontes</h3><button type="button" id="test-sources" class="button subtle" disabled>Testar fontes ativas</button></div>
         <div id="sources" class="source-grid"></div>
-        <div class="button-row"><button type="button" class="button secondary" id="add">+ Adicionar Fonte</button><button type="button" class="button" id="bulk-open">Colar em Lote</button></div>
+        <div class="button-row"><button type="button" class="button secondary" id="add">+ Adicionar Fonte</button><button type="button" class="button" id="bulk-open">Colar em Lote</button><button type="button" class="button" id="torrentio-open" disabled>+ Atalho Torrentio + Debrid</button></div>
       </section>
       <section id="panel-quality" role="tabpanel" aria-labelledby="tab-quality" hidden>
         <div class="section-title"><h2>Qualidade e Áudio</h2></div>
         <div class="card fields">
           <div><label for="profile">Fila de exibição</label><select id="profile"><option value="default">Padrão · 2x 4K + 1x 1080p</option><option value="4k">Apenas 4K</option><option value="1080p">Apenas 1080p</option></select></div>
+          <div><label for="max-concurrent-streams">Telas Simultâneas (Multi-TV)</label><select id="max-concurrent-streams"><option value="2">2 telas</option><option value="4" selected>4 telas (Recomendado)</option><option value="6">6 telas</option></select></div>
+          <div class="wide"><label><input id="pt-br-only-mode" class="switch" type="checkbox" checked> Modo Somente Dublado PT-BR (Mais Rápido — Ignora áudios originais e legendas)</label></div>
+          <div class="wide"><label><input id="force-direct-remux" class="switch" type="checkbox" checked> Forçar Remux Direto (Zero CPU - Ideal para Fire TV 4K / Smart TV)</label><p class="hint">Copia o vídeo sem recodificar. Ao avançar ou voltar, o corte segue o quadro-chave do vídeo. O processamento de áudio ainda pode usar CPU.</p></div>
           <div><label for="max-gb">Tamanho máximo (GB)</label><input id="max-gb" type="number" min="0.01" step="any" placeholder="Sem limite"></div>
           <div><label for="language">Idioma preferido</label><select id="language"><option value="pt-BR">Português (Brasil)</option><option value="pt-PT">Português (Portugal)</option></select></div>
-          <div><label for="vod-m3u">Lista IPTV M3U (VOD) para áudio</label><input id="vod-m3u" type="password" inputmode="url" maxlength="8192" placeholder="https://…" autocomplete="off"></div>
+          <div><label for="vod-m3u">Lista IPTV M3U (VOD) para áudio</label><input id="vod-m3u" type="password" inputmode="url" maxlength="8192" placeholder="https://…" autocomplete="off"><button type="button" class="button subtle" id="test-m3u" disabled>Testar Link M3U</button><span class="hint" id="m3u-result" role="status"></span></div>
           <div class="wide"><div class="section-head"><label for="audio-offset">Ajuste fino de áudio</label><output id="offset-value" for="audio-offset">0,000 s</output></div><input id="audio-offset" type="range" min="-2" max="2" step="0.001" value="0"><div class="range-labels"><span>−2,0 s</span><span>0</span><span>+2,0 s</span></div><p class="hint">Valores positivos atrasam o áudio. Valores negativos adiantam. Vale para novas sessões.</p></div>
         </div>
       </section>
       <section id="panel-links" role="tabpanel" aria-labelledby="tab-links" hidden>
         <div class="section-title"><h2>Links e VLC</h2></div>
-        <div class="card stack"><h3>Manifesto</h3><p class="hint" id="network-info"></p><div class="button-row"><button type="button" class="button secondary" id="copy-local" disabled>Copiar Link Local (127.0.0.1)</button><button type="button" class="button secondary" id="copy" disabled>Copiar Link de Rede</button><button type="button" class="button" id="install" disabled>Instalar no Stremio</button></div></div>
+        <div class="card stack"><h3>Links do Nuvio</h3><p class="hint">No Nuvio, abra a seção Addons e cole o link do manifesto. Use o link de rede para TVs e outros aparelhos conectados ao mesmo Wi-Fi.</p><p class="hint" id="network-info"></p><div class="button-row"><button type="button" class="button secondary" id="copy-local" disabled>Copiar Link Local (127.0.0.1)</button><button type="button" class="button secondary" id="copy" disabled>Copiar Link da Rede (Wi-Fi)</button></div></div>
         <div class="card stack"><h3>Último stream no VLC</h3><p class="hint">Abra um vídeo primeiro. Se o navegador não abrir o VLC, copie o link e cole em Abrir fluxo de rede no VLC.</p><div class="button-row"><button type="button" class="button secondary" id="copy-latest">Copiar Link do Último Stream</button></div></div>
       </section>
       <section id="panel-cache" role="tabpanel" aria-labelledby="tab-cache" hidden>
         <div class="section-title"><h2>Cache e Diagnóstico</h2></div>
-        <div class="metrics"><div class="card"><span>Cache FFprobe válido</span><strong id="probe-count">—</strong></div><div class="card"><span>Buscas em memória</span><strong id="search-count">—</strong></div><div class="card"><span>Sessões HLS</span><strong id="session-count">—</strong></div></div>
-        <div class="card stack"><h3>Status do servidor</h3><p class="hint" id="diagnostic-status" role="status">Abra esta aba para consultar o status.</p><div class="button-row"><button type="button" class="button" id="refresh-status">Atualizar status</button><button type="button" class="button" id="read-cache">Ler probe-cache.json</button><button type="button" class="button danger" id="clear-cache" disabled>Limpar Cache/Quarentena</button></div><input id="cache-file" type="file" accept=".json,application/json" hidden><p class="hint" id="probe-note">Selecione o arquivo <code>probe-cache.json</code> para contar as entradas válidas. A leitura é local.</p></div>
+        <div class="metrics"><div class="card"><span>Streams Ativos Agora</span><strong id="active-streams">-</strong></div><div class="card"><span>Espaço Temporário Usado</span><strong id="hls-usage">-</strong></div><div class="card"><span>Cache FFprobe válido</span><strong id="probe-count">—</strong></div><div class="card"><span>Buscas em memória</span><strong id="search-count">—</strong></div><div class="card"><span>Sessões HLS</span><strong id="session-count">—</strong></div></div>
+        <div class="card stack"><h3>Status do servidor</h3><p class="hint" id="diagnostic-status" role="status">Abra esta aba para consultar o status.</p><div class="button-row"><button type="button" class="button" id="refresh-status">Atualizar status</button><button type="button" class="button" id="read-cache">Ler probe-cache.json</button><button type="button" class="button danger" id="clear-cache" disabled>Limpar Cache/Quarentena e Temporários Inativos</button></div><input id="cache-file" type="file" accept=".json,application/json" hidden><p class="hint" id="probe-note">Selecione o arquivo <code>probe-cache.json</code> para contar as entradas válidas. A leitura é local.</p></div>
       </section>
     </form>
+  <p class="hint" style="margin:16px 0">Projeto original por <a href="https://github.com/darkk2493">darkk2493</a>.</p>
   </main>
 </div>
 <footer class="save-bar"><div class="save-inner"><div class="feedback" id="feedback" role="status" aria-live="polite"></div><div class="save-actions"><button type="button" class="button" id="restore" disabled>Restaurar Padrão</button><button type="submit" form="settings" class="button primary" id="save" disabled>Salvar Configurações</button></div></div></footer>
 <dialog id="bulk-dialog" aria-labelledby="bulk-title"><form id="bulk-form"><h2 id="bulk-title">Colar em Lote</h2><label for="bulk-urls">Cole uma URL de manifest.json por linha</label><textarea id="bulk-urls" rows="6" spellcheck="false" placeholder="https://…/manifest.json"></textarea><p class="hint" id="bulk-note" role="status"></p><div class="button-row"><button type="button" class="button" id="bulk-cancel">Cancelar</button><button type="submit" class="button primary">Adicionar fontes</button></div></form></dialog>
+<dialog id="torrentio-dialog" aria-labelledby="torrentio-title"><form id="torrentio-form"><h2 id="torrentio-title">Gerar Link Torrentio + Debrid</h2><label for="debrid-provider">Provedor Debrid</label><select id="debrid-provider"><option value="torbox">TorBox</option><option value="realdebrid">Real-Debrid</option><option value="alldebrid">AllDebrid</option><option value="premiumize">Premiumize</option></select><label for="debrid-key">Chave de API</label><input id="debrid-key" type="password" required maxlength="1024" autocomplete="off"><p class="hint" id="torrentio-note" role="status"></p><div class="button-row"><button type="button" class="button" id="torrentio-cancel">Cancelar</button><button type="submit" class="button primary">Gerar e Adicionar</button></div></form></dialog>
 <script>
 
 const el = id => document.getElementById(id);
@@ -174,8 +182,9 @@ function sourceRole(row) {
 }
 function manifestURL(value) {
   const url = new URL(value);
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
-      !url.pathname.endsWith('/manifest.json')) throw new Error('Use URLs HTTP(S) que terminem em /manifest.json.');
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Use uma URL HTTP(S) de addon.');
+  const path = url.pathname.replace(/\/+$/, '');
+  url.pathname = path.endsWith('/manifest.json') ? path : path + '/manifest.json';
   url.hash = '';
   return url.href;
 }
@@ -198,7 +207,8 @@ function canonicalSources(data) {
 }
 function snapshot() {
   return { sources, language: el('language').value,
-    vodM3u: el('vod-m3u').value.trim(), audioOffsetSeconds: el('audio-offset').valueAsNumber,
+    ptBrOnlyMode: el('pt-br-only-mode').checked, forceDirectRemux: el('force-direct-remux').checked,
+    maxConcurrentStreams: Number(el('max-concurrent-streams').value), vodM3u: el('vod-m3u').value.trim(), audioOffsetSeconds: el('audio-offset').valueAsNumber,
     profile: { mode: el('profile').value, maxGB: el('max-gb').value === '' ? null : el('max-gb').valueAsNumber } };
 }
 function rememberDraft() {
@@ -304,7 +314,22 @@ function renderSources() {
       remove.addEventListener('click', () => { sources.splice(index, 1); renderSources(); rememberDraft(); });
       foot.append(remove);
     }
-    wrapper.append(head, url, foot);
+    const options = make('details', 'source-options');
+    const offsetLabel = make('label', '', 'Ajuste de áudio desta fonte (s)');
+    const offset = make('input');
+    offset.id = id + '-offset';
+    offsetLabel.htmlFor = offset.id;
+    offset.type = 'number';
+    offset.min = '-2';
+    offset.max = '2';
+    offset.step = '0.001';
+    offset.value = row.audioOffsetSec ?? 0;
+    offset.addEventListener('input', () => {
+      row.audioOffsetSec = offset.value === '' ? 0 : offset.valueAsNumber;
+      rememberDraft();
+    });
+    options.append(make('summary', '', 'Opções de áudio'), offsetLabel, offset);
+    wrapper.append(head, url, foot, options);
     host.append(wrapper);
     paint();
   });
@@ -331,6 +356,9 @@ function apply(data) {
   el('language').value = data.language || 'pt-BR';
   el('vod-m3u').value = data.vodM3u || '';
   el('audio-offset').value = data.audioOffsetSeconds ?? 0;
+  el('pt-br-only-mode').checked = data.ptBrOnlyMode !== false;
+  el('force-direct-remux').checked = data.forceDirectRemux !== false;
+  el('max-concurrent-streams').value = [2, 4, 6].includes(data.maxConcurrentStreams) ? data.maxConcurrentStreams : 4;
   if (data.version) el('version').textContent = data.version;
   el('profile').value = data.profile?.mode || 'default';
   el('max-gb').value = data.profile?.maxGB ?? '';
@@ -392,7 +420,7 @@ async function save() {
 }
 el('settings').noValidate = true;
 el('settings').addEventListener('submit', event => { event.preventDefault(); save(); });
-for (const id of ['language', 'profile', 'max-gb', 'vod-m3u']) el(id).addEventListener('change', rememberDraft);
+for (const id of ['language', 'profile', 'max-gb', 'vod-m3u', 'max-concurrent-streams', 'force-direct-remux', 'pt-br-only-mode']) el(id).addEventListener('change', rememberDraft);
 el('audio-offset').addEventListener('input', () => { updateOffset(); rememberDraft(); });
 el('add').addEventListener('click', () => {
   if (sources.length >= 16) return;
@@ -444,6 +472,60 @@ el('bulk-form').addEventListener('submit', event => {
   el('bulk-dialog').close();
   el('bulk-urls').value = '';
   feedback(added ? added + ' fonte(s) adicionada(s). Salve para aplicar.' : 'Os manifestos colados já estão no painel.');
+});
+
+el('torrentio-open').addEventListener('click', () => {
+  el('torrentio-note').textContent = 'O manifesto terá preferência por português. A chave ficará no link da fonte.';
+  el('torrentio-dialog').showModal();
+  el('debrid-key').focus();
+});
+el('torrentio-cancel').addEventListener('click', () => el('torrentio-dialog').close());
+el('torrentio-dialog').addEventListener('close', () => { el('debrid-key').value = ''; });
+el('torrentio-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const key = el('debrid-key').value.trim();
+  const provider = el('debrid-provider').value;
+  const note = el('torrentio-note');
+  if (!['torbox', 'realdebrid', 'alldebrid', 'premiumize'].includes(provider) || !/^[\w.+~\/=-]+$/.test(key)) {
+    note.textContent = 'Confira a chave de API do provedor escolhido.';
+    return;
+  }
+  const url = manifestURL('https://torrentio.strem.fun/providers=1337x,torrentgalaxy,yts,eztv,comando,bludv,micoleaodublado' +
+    '|sort=qualitysize|language=portuguese|' + provider + '=' + encodeURIComponent(key) + '/manifest.json');
+  const duplicate = sources.find(row => row.url.trim() === url);
+  const slot = duplicate || sources.find(row => row.id === 'torrentio' && !row.url.trim());
+  if (!slot && sources.length >= 16) { note.textContent = 'Remova uma linha antes de adicionar outra fonte.'; return; }
+  if ((!slot || !slot.enabled || !slot.url.trim()) &&
+      sources.filter(row => row.enabled && row.url.trim()).length >= 12) {
+    note.textContent = 'Desative uma fonte antes de adicionar outra. O limite é 12 fontes ativas.';
+    return;
+  }
+  if (slot) { slot.url = url; slot.enabled = true; }
+  else sources.push({ id: sourceId(), name: 'Torrentio', enabled: true, url });
+  renderSources();
+  rememberDraft();
+  el('torrentio-dialog').close();
+  feedback('Torrentio adicionado às fontes ativas. Salve para aplicar.');
+});
+
+el('vod-m3u').addEventListener('input', () => { el('m3u-result').textContent = ''; });
+el('test-m3u').addEventListener('click', async () => {
+  const url = el('vod-m3u').value.trim();
+  const label = el('m3u-result');
+  if (!url) { label.textContent = 'Cole o link da lista primeiro.'; return; }
+  try {
+    if (!['http:', 'https:'].includes(new URL(url).protocol)) throw Error();
+  } catch { label.textContent = 'Informe uma URL HTTP(S) válida.'; return; }
+  el('test-m3u').disabled = true;
+  label.textContent = 'Testando…';
+  try {
+    const data = await runAction('/api/test-m3u', { url });
+    if (el('vod-m3u').value.trim() === url) {
+      label.textContent = data.online ? 'Online • ' + data.latencyMs + ' ms' : (data.reason || 'Lista indisponível.');
+    }
+  } catch {
+    if (el('vod-m3u').value.trim() === url) label.textContent = 'Teste indisponível. Abra o painel no PC com o servidor atualizado.';
+  } finally { el('test-m3u').disabled = false; }
 });
 
 async function runAction(path, payload) {
@@ -516,10 +598,6 @@ el('open-vlc').addEventListener('click', () => {
   activate(el('tab-links'));
   location.href = 'vlc://' + latestLink();
 });
-el('install').addEventListener('click', async () => {
-  if (!links || (dirty && !await save())) return;
-  location.href = links.local.replace(/^https?:\/\//, 'stremio://');
-});
 
 function paintProbeCount() {
   if (probeEntries) el('probe-count').textContent = probeEntries.filter(expiry => expiry > Date.now()).length;
@@ -532,7 +610,12 @@ async function refreshStatus() {
     if (!r.ok) throw new Error(r.status === 403 ? 'Para consultar métricas, abra o painel em localhost no aparelho que executa o servidor.' : 'Status indisponível.');
     const data = await r.json();
     el('search-count').textContent = data.searches ?? '—';
-    el('session-count').textContent = data.sessions ?? '—';
+    el('session-count').textContent = data.sessions ?? '-';
+    el('active-streams').textContent = data.activeStreams ?? '-';
+    const bytes = data.hlsTempBytes;
+    el('hls-usage').textContent = Number.isFinite(bytes)
+      ? (bytes >= 1073741824 ? (bytes / 1073741824).toFixed(2) + ' GiB' : (bytes / 1048576).toFixed(1) + ' MiB')
+      : '-';
     status.textContent = 'Sondagens ativas: ' + (data.activeProbes ?? '—') + ' · na fila: ' + (data.queuedProbes ?? '—') +
       ' · limpezas pendentes: ' + (data.pendingCleanup ?? '—') +
       (Number.isFinite(data.rss) ? ' · memória: ' + Math.round(data.rss / 1048576) + ' MiB' : '');
@@ -567,6 +650,37 @@ el('clear-cache').addEventListener('click', async () => {
   finally { el('clear-cache').disabled = false; }
 });
 
+let lastBackgroundPairAt;
+let searchBannerTimer;
+let pollTimer;
+let polling = false;
+async function pollSearchStatus() {
+  if (document.hidden || polling || !links) return;
+  polling = true;
+  try {
+    const response = await fetch('/api/status?light=1', { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+    if (!response.ok) return;
+    const data = await response.json();
+    const current = Number(data.lastBackgroundPairAt) || 0;
+    if (lastBackgroundPairAt !== undefined && current > lastBackgroundPairAt) {
+      const banner = el('search-complete');
+      banner.hidden = false;
+      clearTimeout(searchBannerTimer);
+      searchBannerTimer = setTimeout(() => { banner.hidden = true; }, 10000);
+    }
+    if (!el('panel-cache').hidden) refreshStatus();
+    lastBackgroundPairAt = current;
+  } catch { /* The panel remains usable while the server is unavailable. */ }
+  finally { polling = false; }
+}
+function syncStatusPolling() {
+  clearInterval(pollTimer);
+  if (document.hidden || !links) return;
+  pollSearchStatus();
+  pollTimer = setInterval(pollSearchStatus, 5000);
+}
+document.addEventListener('visibilitychange', syncStatusPolling);
+
 api().then(data => {
   links = data.links;
   const lanHost = new URL(links.lan).hostname;
@@ -583,7 +697,8 @@ api().then(data => {
   status.querySelector('span').textContent = 'Servidor Ativo • Porta ' + (location.port || (location.protocol === 'https:' ? '443' : '80'));
   status.dataset.online = 'true';
   if (!data.ready) feedback('FFmpeg ou FFprobe indisponível.', true);
-  for (const id of ['save', 'restore', 'copy-local', 'copy', 'install', 'test-sources', 'clear-cache']) el(id).disabled = false;
+  for (const id of ['save', 'restore', 'copy-local', 'copy', 'test-sources', 'clear-cache', 'test-m3u', 'torrentio-open']) el(id).disabled = false;
+  syncStatusPolling();
 }).catch(error => {
   el('server-status').querySelector('span').textContent = 'Servidor indisponível';
   feedback(error.message, true);

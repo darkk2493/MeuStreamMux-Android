@@ -125,7 +125,7 @@ class MainActivity : Activity() {
         copyHere = button(controls, "Copiar Link Local (127.0.0.1)") { copy(localLink) }
         copyLan = button(controls, "Copiar Link de Rede (Wi-Fi)") { copy(lanLink) }
         config = button(controls, "Abrir Painel de Configurações") { showConfiguration() }
-        button(controls, "Desativar otimização de bateria") { requestBatteryExemption() }
+        button(controls, "Otimização de bateria (opcional)") { requestBatteryExemption() }
 
         logToggle = button(controls, "Últimos Logs do Servidor  ▾") {
             val expand = logPanel.visibility != View.VISIBLE
