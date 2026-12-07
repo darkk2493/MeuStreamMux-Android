@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { isIPv4 } from 'node:net';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { execFile, spawn as nativeSpawn } from 'node:child_process';
 import { inspect, promisify } from 'node:util';
@@ -576,6 +577,10 @@ function heavyFullHD(source) {
   return source.resolutionHint === 1080 && isLarge(source);
 }
 
+function lightFullHDCandidate(source) {
+  return source.resolutionHint === 1080 && source.cachedDebridVideo && source.size > 0 && source.size < 4e9;
+}
+
 function lightFullHD(pair) {
   return videoTier(pair.video) === 1080 && videoWeight(pair.video.source.size) === 0;
 }
@@ -633,10 +638,15 @@ function videoQuality({ source, track }) {
     (/\b(?:blu[ ._-]?ray|bdremux)\b/i.test(source.label) ? 8 : 0);
 }
 
-function compareVideo(a, b) {
-  return videoQuality(b) - videoQuality(a) ||
-    (b.source.size || 0) - (a.source.size || 0) ||
-    b.track.width * b.track.height - a.track.width * a.track.height;
+function compareRankedVideos(a, b) {
+  const left = a.video, right = b.video;
+  const tier = videoTier(left);
+  return videoTier(right) - tier || b.syncConfidence - a.syncConfidence ||
+    (right.source.size || 0) - (left.source.size || 0) ||
+    (tier === 2160 ? colorPreference(right.source.release || right.source.label, right.track) -
+      colorPreference(left.source.release || left.source.label, left.track) : 0) ||
+    Number(!!right.source.directVideo) - Number(!!left.source.directVideo) ||
+    a.difference - b.difference || videoQuality(right) - videoQuality(left);
 }
 
 function frameRate(track) {
@@ -732,10 +742,31 @@ function compatibleSeries(video, audio) {
   return true;
 }
 
+function editionMetadata(source) {
+  const label = (source.filename || source.release || source.label || '').toLowerCase();
+  const identity = seriesIdentity(source);
+  const seal = /\b(amzn|amazon|nf|netflix|dsnp|atvp|hmax|bluray|blu[. _-]ray|hdtv)\b/.exec(label)?.[1];
+  const group = /-([a-z0-9]{2,24})(?:\.(?:mkv|mp4|avi))?$/i.exec(label.trim())?.[1];
+  return { identity, seal: ({ amazon: 'amzn', netflix: 'nf', 'blu-ray': 'bluray', 'blu ray': 'bluray', 'blu.ray': 'bluray', blu_ray: 'bluray' })[seal] || seal,
+    group, filename: source.seriesFilename };
+}
+
+function editionAffinity(a, b) {
+  if (a === b) return 24;
+  const x = a.identity, y = b.identity;
+  if (x && y && ((x.year && y.year && x.year !== y.year) ||
+      (x.season != null && y.season != null && (x.season !== y.season || x.number !== y.number)))) return 0;
+  return (a.filename && a.filename === b.filename ? 10 : 0) +
+    (x?.name && x.name === y?.name ? 3 : 0) + (x?.year && x.year === y?.year ? 2 : 0) +
+    (x?.season != null && x.season === y?.season && x.number === y?.number ? 3 : 0) +
+    (a.seal && a.seal === b.seal ? 2 : 0) + (a.group && a.group === b.group ? 2 : 0);
+}
+
 function rank(sources, language, type) {
+  const editions = new Map(sources.map(source => [source, editionMetadata(source)]));
   const videos = sources.filter(source => source.cachedDebridVideo ?? !source.audioReserve).flatMap(source => source.tracks.filter(track =>
     track.codec_type === 'video' && !track.disposition?.attached_pic &&
-    supportedVideoCodec(track) && !advertised4KDolbyVisionOnly(source.release || source.label, resolution(track))
+    [1080, 2160].includes(resolution(track)) && supportedVideoCodec(track) && !advertised4KDolbyVisionOnly(source.release || source.label, resolution(track))
   ).map(track => ({ source, track })));
   const audios = sources.flatMap(source => {
     const sourceFps = sourceFrameRate(source);
@@ -751,20 +782,25 @@ function rank(sources, language, type) {
     if (match) return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
     return source.duration;
   };
-  return videos.flatMap(video => audios.map(audio => ({
-    video, audio, duration: duration(video), difference: Math.abs(duration(audio) - duration(video))
-  })).filter(pair => pair.duration > 0 && duration(pair.audio) > 0 && pair.difference <= 8 &&
-    compatibleFrameRates(pair.video, pair.audio) && (type !== 'series' || compatibleSeries(pair.video, pair.audio))))
-    .sort((a, b) => Number(b.difference <= 1) - Number(a.difference <= 1) ||
-      videoTier(b.video) - videoTier(a.video) ||
-      (videoTier(a.video) === 2160 ? colorPreference(b.video.source.release || b.video.source.label, b.video.track) -
-        colorPreference(a.video.source.release || a.video.source.label, a.video.track) ||
-        Number(!!b.video.source.directVideo) - Number(!!a.video.source.directVideo) : 0) ||
-      (videoTier(a.video) >= 1080 ? videoWeight(b.video.source.size) - videoWeight(a.video.source.size) : 0) ||
-      a.difference - b.difference || compareVideo(a.video, b.video) ||
+  const groups = videos.map(video => {
+    const videoDuration = duration(video);
+    return audios.flatMap(audio => {
+      const audioDuration = duration(audio);
+      const difference = Math.abs(audioDuration - videoDuration);
+      if (!(videoDuration > 0 && audioDuration > 0 && difference <= 8 && compatibleFrameRates(video, audio))) return [];
+      if (type === 'series' && !compatibleSeries(video, audio)) return [];
+      const native = video.source === audio.source;
+      const syncConfidence = native || difference <= 1.5 ? 2 : difference <= 3.5 ? 1 : 0;
+      const pair = { video, audio, duration: videoDuration, difference, syncConfidence, native,
+        edition: editionAffinity(editions.get(video.source), editions.get(audio.source)) };
+      pair.syncVerified = !native && Number.isFinite(vocalOffset(pair));
+      return [pair];
+    }).sort((a, b) => Number(b.native) - Number(a.native) || Number(b.syncVerified) - Number(a.syncVerified) ||
+      b.syncConfidence - a.syncConfidence || b.edition - a.edition || a.difference - b.difference ||
       b.audio.priority - a.audio.priority ||
-      Math.min(b.audio.track.channels || 0, 6) - Math.min(a.audio.track.channels || 0, 6) ||
-      Number(b.audio.source === b.video.source) - Number(a.audio.source === a.video.source));
+      Math.min(b.audio.track.channels || 0, 6) - Math.min(a.audio.track.channels || 0, 6));
+  }).filter(group => group.length);
+  return groups.sort((a, b) => compareRankedVideos(a[0], b[0])).flat();
 }
 
 function videoTier(video) {
@@ -794,47 +830,66 @@ function pairAvailable(pair) {
   return !isQuarantined(pair.video.source.url) && !isQuarantined(pair.audio.source.url);
 }
 
-function same4KFile(a, b) {
-  const left = a.video.source;
-  const right = b.video.source;
-  const leftSize = left.displaySize || left.size;
-  const rightSize = right.displaySize || right.size;
-  return (leftSize > 0 && leftSize === rightSize) ||
-    (left.infoHash && left.infoHash === right.infoHash) ||
-    (a.duration > 0 && a.duration === b.duration);
+function sameVideoFile(a, b) {
+  const left = a.video.source, right = b.video.source;
+  if (videoTier(a.video) !== videoTier(b.video)) return false;
+  const sameTrack = a.video.track.index === b.video.track.index;
+  return (sameTrack && (left.url === right.url || (!!left.infoHash && left.infoHash === right.infoHash &&
+    left.fileIndex !== undefined && left.fileIndex === right.fileIndex))) ||
+    (!!left.seriesFilename && left.seriesFilename === right.seriesFilename) ||
+    (left.size > 0 && left.size === right.size && a.duration > 0 && a.duration === b.duration);
+}
+
+function distinctVideoPairs(pairs) {
+  const distinct = [];
+  for (const pair of pairs) {
+    if (pairAvailable(pair) && [2160, 1080].includes(videoTier(pair.video)) &&
+        !distinct.some(previous => sameVideoFile(previous, pair))) distinct.push(pair);
+  }
+  return distinct;
 }
 
 function streamOptions(pairs) {
-  const seen = new Set();
-  const ultra = [];
-  let fullHD;
+  const bestByTrack = new Map();
   for (const pair of pairs) {
     if (!pairAvailable(pair)) continue;
-    const tier = videoTier(pair.video);
-    if ((tier !== 2160 && tier !== 1080) || (tier === 2160 && ultra.length >= 2) ||
-        (tier === 1080 && fullHD)) continue;
-    if (tier === 2160 && ultra.some(option => same4KFile(option.pair, pair))) continue;
-    const videoKey = videoFingerprint(pair.video);
-    if (seen.has(videoKey)) continue;
-    seen.add(videoKey);
-    const option = { pair, tier, videoKey, ordinal: tier === 2160 ? ultra.length : 0 };
-    if (tier === 2160) ultra.push(option);
-    else fullHD = option;
-    if (ultra.length === 2 && fullHD) break;
+    const key = videoFingerprint(pair.video);
+    if (!bestByTrack.has(key)) bestByTrack.set(key, pair);
   }
-  return fullHD ? [...ultra, fullHD] : ultra;
+  const distinct = distinctVideoPairs([...bestByTrack.values()].sort(compareRankedVideos));
+  const ultra = distinct.filter(pair => videoTier(pair.video) === 2160).slice(0, 2);
+  const [primary, ...fullHD] = distinct.filter(pair => videoTier(pair.video) === 1080);
+  const backup = fullHD.find(pair => lightFullHD(pair) && pair.syncConfidence === fullHD[0]?.syncConfidence) || fullHD[0];
+  const extras = ultra.length ? [] : fullHD.filter(pair => pair !== backup).slice(0, 2);
+  const usedTracks = new Set(), usedAddons = new Set();
+  return [...ultra, primary, backup, ...extras].filter(Boolean).map((primaryPair, index) => {
+    const videoKey = videoFingerprint(primaryPair.video);
+    const equivalent = pairs.filter(pair => pairAvailable(pair) && videoFingerprint(pair.video) === videoKey &&
+      pair.native === primaryPair.native && pair.syncConfidence === primaryPair.syncConfidence &&
+      Number.isFinite(vocalOffset(pair)) === Number.isFinite(vocalOffset(primaryPair)));
+    const diversity = pair => Number(!usedTracks.has(audioCardKey(pair.audio))) * 2 +
+      Number(!usedAddons.has(pair.audio.source.addonHost));
+    const pair = equivalent.sort((a, b) => diversity(b) - diversity(a) || b.edition - a.edition || a.difference - b.difference)[0] || primaryPair;
+    usedTracks.add(audioCardKey(pair.audio));
+    usedAddons.add(pair.audio.source.addonHost);
+    return { pair, tier: videoTier(pair.video), videoKey, ordinal: index < ultra.length ? index : 0 };
+  });
+}
+
+function audioCardKey(audio) {
+  return createHash('sha256').update(JSON.stringify([audio.source.url, audio.track.index])).digest('hex').slice(0, 16);
 }
 
 function playbackPairs(pairs, identity) {
-  const available = pairs.filter(pair => pairAvailable(pair) &&
+  const available = visiblePairs(pairs, identity.profile ?? config.profile).filter(pair => pairAvailable(pair) &&
     audioPriority(pair.audio.track, identity.audioMode || selectedAudioMode(config)) > 0 && [1080, 2160].includes(videoTier(pair.video)));
   if (identity.tier === undefined) return selectFallback(available);
   const sameTier = available.filter(pair => videoTier(pair.video) === identity.tier);
-  const first = sameTier.find(pair => videoFingerprint(pair.video) === identity.videoKey);
-  const options = streamOptions(available).filter(option =>
-    identity.tier === 2160 || option.tier === identity.tier);
-  const ordered = [first, ...options.map(option => option.pair), ...sameTier].filter(Boolean);
-  return selectFallback([...new Set(ordered)]);
+  const sameVideo = sameTier.filter(pair => videoFingerprint(pair.video) === identity.videoKey);
+  const first = sameVideo.find(pair => identity.audioKey === audioCardKey(pair.audio)) || sameVideo[0];
+  const eligible = identity.tier === 2160 ? available : sameTier;
+  const options = distinctVideoPairs([first, ...streamOptions(eligible).map(option => option.pair), ...eligible].filter(Boolean));
+  return selectFallback([...new Set([first, ...options.flatMap(option => eligible.filter(pair => sameVideoFile(option, pair)))].filter(Boolean))]);
 }
 
 function addonRole(host) {
@@ -932,6 +987,29 @@ async function findSources(type, id, settings, budget = 9500, early = true, onPr
     return { host, role: addonRole(host), pending: [], loaded: false, probed: false };
   });
   const verified = [];
+  const editionVideos = new Map();
+  const editionAudios = new Map();
+  const editionScores = new Map();
+  const editionPriority = (a, b) => (editionScores.get(b) || 0) - (editionScores.get(a) || 0);
+  function rememberEditions(batch) {
+    const fresh = new Set(batch);
+    for (const stream of batch) {
+      const edition = editionMetadata(stream);
+      if (stream.cachedDebridVideo && [1080, 2160].includes(stream.resolutionHint)) editionVideos.set(stream, edition);
+      if (stream.preferredAudio) editionAudios.set(stream, edition);
+    }
+    for (const [video, a] of editionVideos) for (const [audio, b] of editionAudios) {
+      if (video === audio || (!fresh.has(video) && !fresh.has(audio))) continue;
+      let score = editionAffinity(a, b);
+      const audioRow = probeCache.get(probeCacheKey(audio));
+      const videoRow = audioRow?.expires > Date.now() && probeCache.get(probeCacheKey(video));
+      if (videoRow?.expires > Date.now() && videoRow.tracks.some(reference => reference.codec_type === 'audio' &&
+          audioRow.tracks.some(track => audioPriority(track, settings.language) && track.codec_type === 'audio' &&
+            (syncCache.has(vocalPairKey({ source: video }, { source: audio, track }, reference.index)) ||
+              Number.isFinite(audioRow.vocalOffsets?.[vocalPairKey({ source: video }, { source: audio, track }, reference.index)]))))) score += 32;
+      if (score) for (const stream of [video, audio]) editionScores.set(stream, Math.max(score, editionScores.get(stream) || 0));
+    }
+  }
   let active = 0;
   let received = 0;
   const failures = new Map();
@@ -942,6 +1020,7 @@ async function findSources(type, id, settings, budget = 9500, early = true, onPr
   let drainingHeavy = false;
   let largeStarted = 0;
   let heavyFullHDStarted = 0;
+  let lightFullHDStarted = false;
   const largeLimit = 3;
   await new Promise(resolve => {
     const finish = () => { settled = true; resolve(); };
@@ -958,14 +1037,16 @@ async function findSources(type, id, settings, budget = 9500, early = true, onPr
       const budgetAvailable = (stream, limit) => heavyFullHD(stream)
         ? heavyFullHDStarted < largeLimit : stream.audioReserve || !isLarge(stream) || largeStarted < limit;
       for (const queue of queues) queue.pending = queue.pending.filter(stream => !isQuarantined(stream.url) &&
-        (!drainingHeavy || heavyFullHD(stream)) &&
+        (!drainingHeavy || heavyFullHD(stream) || (!lightFullHDStarted && lightFullHDCandidate(stream))) &&
         (!queue.probed || budgetAvailable(stream, largeLimit)));
       const available = direct.some(queue => queue.pending.some(stream => !stream.audioReserve) || !queue.loaded) ? direct : queues;
       const primary = queues.flatMap(queue => queue.pending.filter(stream => !stream.audioReserve));
       const reserveAllowed = primary.length > 0 || verified.some(source => source.cachedDebridVideo) || upstreamCount === queues.length;
       const candidates = queues.flatMap(queue => queue.pending
-        .filter(stream => !isQuarantined(stream.url) && (stream.audioReserve ? reserveAllowed : (!queue.probed || available.includes(queue) || stream.cachePriority || heavyVideo(stream) || heavyFullHD(stream))))
+        .filter(stream => !isQuarantined(stream.url) && (stream.audioReserve ? reserveAllowed : (!queue.probed || available.includes(queue) || stream.cachePriority || heavyVideo(stream) || heavyFullHD(stream) ||
+          (!lightFullHDStarted && lightFullHDCandidate(stream)))))
         .map(stream => ({ queue, stream })));
+      candidates.sort((a, b) => editionPriority(a.stream, b.stream));
       const readyCandidates = candidates.filter(({ stream }) => budgetAvailable(stream, largeBatchLimit));
       const priority = readyCandidates.filter(({ stream }) => stream.cachePriority)
         .sort((a, b) => b.stream.cachePriority - a.stream.cachePriority ||
@@ -988,11 +1069,12 @@ async function findSources(type, id, settings, budget = 9500, early = true, onPr
         readyCandidates.find(({ stream }) => stream.resolutionHint === 1080);
       const fastFullHD = drainingHeavy ? undefined : readyCandidates.find(({ stream }) =>
         stream.resolutionHint === 1080 && !isLarge(stream));
+      const light = !lightFullHDStarted && readyCandidates.find(({ stream }) => lightFullHDCandidate(stream));
       const cachedAudio = readyCandidates.filter(({ stream }) => stream.preferredAudio && !stream.audioReserve);
       const reserveAudio = readyCandidates.find(({ stream }) => stream.audioReserve);
       const uncheckedSource = candidates.find(({ queue, stream }) => !queue.probed && stream.preferredAudio) ||
         candidates.find(({ queue }) => !queue.probed);
-      const ordered = new Set([uncheckedSource, reserveAudio, cachedAudio[0] || direct4K, ...cachedAudio, ...library, ...priority, audio, fastFullHD, direct4K, fullHD, video, ...heavyCandidates, ...readyCandidates]
+      const ordered = new Set([uncheckedSource, reserveAudio, cachedAudio[0] || direct4K, light, ...cachedAudio, ...library, ...priority, audio, fastFullHD, direct4K, fullHD, video, ...heavyCandidates, ...readyCandidates]
         .filter(Boolean));
       const batch = [];
       const slots = awaitingAudio || awaitingVideo ? 1 : probeBatchSize;
@@ -1000,10 +1082,12 @@ async function findSources(type, id, settings, budget = 9500, early = true, onPr
         if (batch.length >= slots) break;
         if (!budgetAvailable(candidate.stream, largeBatchLimit) && candidate.queue.probed) continue;
         candidate.queue.probed = true;
+        if (lightFullHDCandidate(candidate.stream)) lightFullHDStarted = true;
         if (heavyFullHD(candidate.stream)) heavyFullHDStarted++;
         else if (!candidate.stream.audioReserve && isLarge(candidate.stream)) largeStarted++;
         batch.push(candidate);
       }
+      const pendingLight = new Set(batch.map(({ stream }) => stream).filter(lightFullHDCandidate));
       const pendingLibrary = new Set(batch.map(({ stream }) => stream).filter(stream => stream.libraryPriority));
       const pendingHeavy = new Set(batch.map(({ stream }) => stream).filter(heavyFullHD));
       const pendingPreferred = new Set(batch.map(({ stream }) => stream).filter(stream =>
@@ -1029,6 +1113,7 @@ async function findSources(type, id, settings, budget = 9500, early = true, onPr
             pending4K.delete(stream);
             pendingHeavy.delete(stream);
             pendingLibrary.delete(stream);
+            pendingLight.delete(stream);
             pendingPreferred.delete(stream);
             if (settled) return;
             if (early) {
@@ -1050,10 +1135,21 @@ async function findSources(type, id, settings, budget = 9500, early = true, onPr
                 const waitingForLibrary = awaitingLibrary || pendingLibrary.size > 0 ||
                   queues.some(queue => queue.pending.some(stream => stream.libraryPriority &&
                     budgetAvailable(stream, largeLimit)));
+                const waitingForAudio = upstreamCount < queues.length || active > 0 ||
+                  queues.some(queue => queue.pending.length > 0);
+                const waitingForExactPair = !options.some(option => option.pair.syncConfidence === 2) &&
+                  (active > 0 || queues.some(queue => !queue.loaded || queue.pending.length > 0));
                 const waitingForAddonProbe = queues.some(queue => !queue.loaded || (!queue.probed && queue.pending.length));
-                if (!waitingForAddonProbe && !waitingForLibrary && !waitingFor4K && !waitingForPreferred && !(waitingForHeavy && fullHD && lightFullHD(fullHD.pair)) &&
-                    options.length >= 3 && upstreamCount === queues.length && !active &&
-                    !queues.some(queue => queue.pending.some(candidate => candidate.audioReserve || candidate.preferredAudio))) finish();
+                if (!waitingForAddonProbe && !waitingForExactPair && !waitingForLibrary && !waitingFor4K && !waitingForPreferred && !(waitingForHeavy && fullHD && lightFullHD(fullHD.pair)) &&
+                    options.length >= 3) {
+                  onProgress?.(pairs, true);
+                  const lightReady = options.filter(option => option.tier === 1080).length >= 2 &&
+                    options.some(option => lightFullHD(option.pair));
+                  const waitingForLight = upstreamCount < queues.length ||
+                    pendingLight.size > 0 ||
+                    queues.some(queue => queue.pending.some(lightFullHDCandidate));
+                  if (!waitingForAudio && (lightReady || !waitingForLight)) finish();
+                }
               }
             }
             pump();
@@ -1101,6 +1197,7 @@ async function findSources(type, id, settings, budget = 9500, early = true, onPr
                 resolutionHint: tier,
                 libraryPriority: queue.role === 'proxy' && torBoxLibrary(release),
                 cachePriority: torBoxLibrary(release) ? 2 : Number(immediateCacheLabel(release)),
+                fileIndex: Number.isSafeInteger(stream.fileIdx) && stream.fileIdx >= 0 ? stream.fileIdx : undefined,
                 infoHash: typeof stream.infoHash === 'string' ? stream.infoHash.trim().toLowerCase() : '',
                 preferredAudio: reserve || queue.role === 'fenix' || portugueseHint.test(release) || dubbedAudioHint.test(release),
                 directVideo: ['torrentio', 'comet'].includes(queue.role) && addonRole(new URL(url).hostname) !== 'proxy',
@@ -1109,18 +1206,21 @@ async function findSources(type, id, settings, budget = 9500, early = true, onPr
             } catch { /* Invalid stream URL. */ }
           }
           const total = settings.candidateQuota ?? 15;
+          rememberEditions(batch);
+          batch.sort(editionPriority);
           const quota = Math.floor(total / queues.length) + Number(index < total % queues.length);
           const audioHint = stream => {
             const text = stream.release.normalize('NFD').replace(/\p{Diacritic}/gu, '');
             if (settings.language === 'pt-BR' && /\b(?:pt[ ._-]?br|portugues|brazil|brasil|dublad[oa]|dual|nacional)\b/i.test(text)) return 2;
             return Number(stream.preferredAudio);
           };
-          const audioFirst = (a, b) => audioHint(b) - audioHint(a);
+          const audioFirst = (a, b) => editionPriority(a, b) || audioHint(b) - audioHint(a);
           const reserves = batch.filter(stream => stream.audioReserve).sort(audioFirst).slice(0, Math.max(1, quota));
           const primary = batch.filter(stream => !stream.audioReserve);
           queue.pending = selectProbeCandidates(primary, quota);
           const preferredAudio = [...primary].sort(audioFirst);
-          const limited = [...new Set([...queue.pending.filter(heavyVideo), ...preferredAudio.slice(0, quota),
+          const light = quota > 0 ? primary.find(lightFullHDCandidate) : undefined;
+          const limited = [...new Set([light, ...queue.pending.filter(heavyVideo), ...preferredAudio.slice(0, quota),
             ...queue.pending].filter(Boolean))].slice(0, quota * 2);
           const extraFullHD = early ? primary.filter(heavyFullHD).sort((a, b) => b.size - a.size) : [];
           const immediate = primary.filter(stream => stream.cachePriority)
@@ -1403,22 +1503,43 @@ async function measurePairSync(video, audio, reference, duration) {
   } catch { return null; }
 }
 
-function audioAdjustment(job, { video, audio, duration }) {
-  const manual = job.sourceOffsets.get(audio.source.addonManifest) || 0;
-  if (manual || job.audioOffsetSeconds) return job.audioOffsetSeconds + manual;
-  if (video.source === audio.source || !Number.isFinite(duration) || duration < syncSampleSeconds) return 0;
+function vocalContext({ video, audio, duration }) {
+  if (video.source === audio.source || !Number.isFinite(duration) || duration < syncSampleSeconds) return null;
   const originals = originalAudioTracks(video, audio).filter(track => !track.disposition?.comment);
   const reference = originals.find(track => audioLanguage(track) !== audioLanguage(audio.track)) || originals[0];
-  if (!reference) return 0;
-  const key = createHash('sha256').update(JSON.stringify(['voice-band-300-3000-onset-v1', probeCacheKey(video.source), reference.index,
+  return reference && { reference, key: vocalPairKey(video, audio, reference.index) };
+}
+
+function vocalPairKey(video, audio, referenceIndex) {
+  return createHash('sha256').update(JSON.stringify(['voice-band-300-3000-onset-v1', probeCacheKey(video.source), referenceIndex,
     probeCacheKey(audio.source), audio.track.index])).digest('hex');
-  if (syncCache.has(key)) return syncCache.get(key);
-  job.syncOffsets ??= new Map();
-  if (job.syncOffsets.has(key)) return job.syncOffsets.get(key);
+}
+
+function vocalOffset(pair, context = vocalContext(pair)) {
+  if (!context) return undefined;
+  const row = probeCache.get(probeCacheKey(pair.audio.source));
+  const offset = (row?.expires > Date.now() ? row.vocalOffsets?.[context.key] : undefined) ?? syncCache.get(context.key);
+  return Number.isFinite(offset) && Math.abs(offset) <= 15 ? offset : undefined;
+}
+
+const vocalRetries = new Map();
+function requestVocal(pair, { reference, key }, signal) {
+  const { video, audio, duration } = pair;
   let result = syncInflight.get(key);
   if (!result) {
-    result = syncAnalysisTail.then(() => job.controller.signal.aborted ? null : measurePairSync(video, audio, reference, duration)).then(offset => {
-      if (offset === null) return 0;
+    const generation = probeCacheGeneration;
+    result = syncAnalysisTail.then(() => signal?.aborted || generation !== probeCacheGeneration
+      ? null : measurePairSync(video, audio, reference, duration)).then(offset => {
+      if (offset === null || generation !== probeCacheGeneration) {
+        vocalRetries.set(key, Date.now() + 60000);
+        if (vocalRetries.size > 2000) vocalRetries.delete(vocalRetries.keys().next().value);
+        return null;
+      }
+      const row = probeCache.get(probeCacheKey(audio.source));
+      if (row?.expires > Date.now()) {
+        row.vocalOffsets = Object.fromEntries([...Object.entries(row.vocalOffsets || {}).filter(([id]) => id !== key), [key, offset]].slice(-16));
+        scheduleProbeCacheWrite();
+      }
       syncCache.set(key, offset);
       if (syncCache.size > syncCacheLimit) syncCache.delete(syncCache.keys().next().value);
       persistSyncCache();
@@ -1429,6 +1550,20 @@ function audioAdjustment(job, { video, audio, duration }) {
     syncAnalysisTail = result.catch(() => {});
     syncInflight.set(key, result);
   }
+  return result;
+}
+
+function audioAdjustment(job, pair) {
+  const manual = job.sourceOffsets.get(pair.audio.source.addonManifest) || 0;
+  if (manual || job.audioOffsetSeconds) return job.audioOffsetSeconds + manual;
+  const context = vocalContext(pair);
+  if (!context) return 0;
+  const cached = vocalOffset(pair, context);
+  if (cached !== undefined) return cached;
+  const { key } = context;
+  job.syncOffsets ??= new Map();
+  if (job.syncOffsets.has(key)) return job.syncOffsets.get(key);
+  const result = requestVocal(pair, context, job.controller.signal).then(offset => offset ?? 0);
   job.syncOffsets.set(key, result);
   return result;
 }
@@ -1682,14 +1817,15 @@ async function mux(job, combination, generation) {
 function selectFallback(pairs) {
   const perVideo = new Map();
   return pairs.filter(pair => {
-    const count = perVideo.get(pair.video) || 0;
-    perVideo.set(pair.video, count + 1);
+    const key = videoFingerprint(pair.video);
+    const count = perVideo.get(key) || 0;
+    perVideo.set(key, count + 1);
     return count < 3;
   }).slice(0, 16);
 }
 
 function playbackToken(type, id, option) {
-  const selector = option ? '/' + option.tier + '/' + option.videoKey : '';
+  const selector = option ? '/' + option.tier + '/' + option.videoKey + '/' + audioCardKey(option.pair.audio) : '';
   const payload = Buffer.from(type + '/' + id + selector).toString('base64url');
   const signature = createHmac('sha256', config.token).update(payload).digest('hex');
   return payload + '.' + signature;
@@ -1700,16 +1836,16 @@ function playbackIdentity(token) {
   if (!match) return null;
   const expected = createHmac('sha256', config.token).update(match[1]).digest();
   if (!timingSafeEqual(expected, Buffer.from(match[2], 'hex'))) return null;
-  const identity = /^(movie|series)\/([\w:.-]{1,200})(?:\/(\d{1,5})\/([a-f0-9]{16}))?$/.exec(Buffer.from(match[1], 'base64url').toString());
+  const identity = /^(movie|series)\/([\w:.-]{1,200})(?:\/(\d{1,5})\/([a-f0-9]{16})(?:\/([a-f0-9]{16}))?)?$/.exec(Buffer.from(match[1], 'base64url').toString());
   return identity && { type: identity[1], id: identity[2],
-    tier: identity[3] === undefined ? undefined : Number(identity[3]), videoKey: identity[4] };
+    tier: identity[3] === undefined ? undefined : Number(identity[3]), videoKey: identity[4], audioKey: identity[5] };
 }
 
 function newJob(identity, pairs = []) {
   const sourceOffsets = new Map((config.sources || []).filter(row => row.enabled && row.url &&
     Number.isFinite(row.audioOffsetSec) && Math.abs(row.audioOffsetSec) <= 2).map(row => [row.url, row.audioOffsetSec]));
   return { ...identity, clients: new Set(), audioMode: selectedAudioMode(config), forceDirectRemux: config.forceDirectRemux !== false, audioOffsetSeconds: config.audioOffsetSeconds || 0, sourceOffsets, pairs: selectFallback(pairs), segments: [], files: new Set(),
-    localAudio: new Map(), controller: new AbortController(), seconds: identity.startAt || 0, target: 8, generationBase: randomBytes(5).readUIntBE(0, 5), touched: Date.now() };
+    profile: config.profile, localAudio: new Map(), controller: new AbortController(), seconds: identity.startAt || 0, target: 8, generationBase: randomBytes(5).readUIntBE(0, 5), touched: Date.now() };
 }
 
 function configuredTempDir() {
@@ -1871,6 +2007,7 @@ async function getVodChunk(job, rendition, index, file) {
 }
 
 function pruneWatchedSegments(job, file) {
+  if (job.eventPlaylist) return;
   const outputs = [job, ...(job.audioPlaylists || [])];
   let playedUntil;
   for (const output of outputs) {
@@ -1983,6 +2120,33 @@ function isLocalPanel(req) {
   const plainIP = address => address?.replace(/^::ffff:/, '');
   return isLocal(req) || (req.headers.host === new URL(lanOrigin).host &&
     plainIP(req.socket.remoteAddress) === lan && plainIP(req.socket.localAddress) === lan);
+}
+
+function canAccessConfiguration(req) {
+  const normalize = address => {
+    const value = address?.toLowerCase();
+    const mapped = /^::ffff:([a-f0-9]{1,4}):([a-f0-9]{1,4})$/.exec(value || '');
+    if (mapped) {
+      const high = parseInt(mapped[1], 16), low = parseInt(mapped[2], 16);
+      return [high >> 8, high & 255, low >> 8, low & 255].join('.');
+    }
+    return value?.replace(/^::ffff:/, '');
+  };
+  const peer = normalize(req.socket.remoteAddress);
+  const v4 = isIPv4(peer || '');
+  const [first, second] = v4 ? peer.split('.').map(Number) : [];
+  const loopback = peer === '::1' || first === 127;
+  const privateNetwork = first === 10 || (first === 192 && second === 168) ||
+    (first === 172 && second >= 16 && second <= 31);
+  if (!loopback && !privateNetwork) return false;
+
+  // Accept the direct listener address so a public DNS name cannot rebind to the panel.
+  const host = req.headers.host?.toLowerCase();
+  const local = req.socket.localAddress?.toLowerCase();
+  if (!host || !local) return false;
+  const addresses = [local, normalize(local)].filter(Boolean).map(ip => ip.includes(':') ? '[' + ip + ']' : ip);
+  if (loopback) addresses.push('localhost', '127.0.0.1', '[::1]');
+  return addresses.some(address => host === address + ':' + port || (port === 80 && host === address));
 }
 
 function manifestURL(value) {
@@ -2098,6 +2262,22 @@ function televisionStream(option, origin, type, id) {
     return addonNames[addonRole(host)] || host;
   };
   const { track: audioTrack, source: audioSource } = pair.audio;
+  const language = audioLanguage(audioTrack);
+  const nativeAudio = source === audioSource;
+  const hasOriginalEnglish = nativeAudio && selectedAudioMode(config) === 'all' &&
+    originalAudioTracks(pair.video, pair.audio).some(original => audioLanguage(original) === 'en');
+  const manual = config.audioOffsetSeconds || config.sources?.find(row =>
+    row.enabled && row.url === audioSource.addonManifest && row.audioOffsetSec);
+  const vocalConfirmed = !nativeAudio && !manual && Number.isFinite(vocalOffset(pair));
+  let audioBadge = '';
+  if (language === 'pt-BR') {
+    if (nativeAudio) audioBadge = '🟢 Áudio PT-BR Nativo' + (hasOriginalEnglish ? ' + Original' : '');
+    else audioBadge = vocalConfirmed
+      ? '🔵 Sincronia Externa PT-BR • Vocal Confirmada'
+      : '🟡 Sincronia Externa PT-BR • Verificar Áudio';
+  } else if (!nativeAudio) {
+    audioBadge = vocalConfirmed ? '[Sincronia Vocal Confirmada]' : '[⚠ Risco de Delay / Não Verificado]';
+  }
   const layout = /^(\d+\.\d+)(?:\(|$)/.exec(audioTrack.channel_layout || '')?.[1];
   const channels = layout || ({ mono: '1.0', stereo: '2.0' })[audioTrack.channel_layout] ||
     (audioTrack.channels ? audioTrack.channels + ' canais' : 'canais indisponíveis');
@@ -2105,7 +2285,7 @@ function televisionStream(option, origin, type, id) {
   const releaseLine = release.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
   return {
     name: 'MeuStreamMux ⚡\n' + quality + format, title,
-    description: [title, '🎬 ' + (releaseLine || 'Release indisponível'),
+    description: [title, ...(audioBadge ? [audioBadge] : []), '🎬 ' + (releaseLine || 'Release indisponível'),
       '🔊 Áudio: ' + audioLanguageName(audioLanguage(audioTrack)) + ' (' + channels + ') · Fonte Áudio: ' + addonName(audioSource),
       '📦 Vídeo: ' + (codec[track.codec_name] || track.codec_name || 'Codec indisponível') +
         ' · Fonte Vídeo: ' + addonName(source)].join('\n'),
@@ -2142,6 +2322,10 @@ const server = http.createServer(async (req, res) => {
   try {
     const requestURL = new URL(req.url, localOrigin);
     const path = requestURL.pathname;
+    if (path === '/ping' && ['GET', 'HEAD'].includes(req.method)) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(req.method === 'HEAD' ? undefined : '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MeuStreamMux Online</title><style>body{display:grid;place-items:center;min-height:95vh;margin:0;padding:0 1rem;background:#0b1220;color:#87f0b6;font:600 clamp(1rem,4vw,1.5rem)/1.5 system-ui,sans-serif;text-align:center}main{max-width:36rem}</style><main>MeuStreamMux Online! Sua TV ou celular conectou com sucesso ao servidor na rede Wi-Fi.</main></html>');
+    }
     if (path === '/' && ['GET', 'HEAD'].includes(req.method)) {
       res.writeHead(302, { Location: '/configure', 'Cache-Control': 'no-store' });
       return res.end();
@@ -2152,11 +2336,11 @@ const server = http.createServer(async (req, res) => {
       const latest = [...playback.keys()].at(-1);
       res.setHeader('Cache-Control', 'no-store');
       if (!latest) return json(res, 404, { error: 'Ainda não há sessão HLS disponível.' });
-      res.writeHead(302, { Location: '/hls/' + latest + '/index.m3u8' });
+      res.writeHead(302, { Location: '/hls/' + latest + '/index.m3u8?event=1' });
       return res.end();
     }
     if (path === '/api/status') {
-      if (!isLocalPanel(req)) return json(res, 403, {});
+      if (!canAccessConfiguration(req)) return json(res, 403, {});
       res.setHeader('Cache-Control', 'no-store');
       const light = new URL(req.url, localOrigin).searchParams.get('light') === '1';
       const hlsTempBytes = light ? undefined : await measureHlsBytes();
@@ -2169,8 +2353,11 @@ const server = http.createServer(async (req, res) => {
         pendingCleanup: pendingCleanup.size, lastBackgroundPairAt, rss, heapUsed });
     }
     if (path === '/api/test-sources' || path === '/api/test-m3u' || path === '/api/clear-cache') {
-      if (!isLocalPanel(req) || req.headers.origin !== 'http://' + req.headers.host) {
-        return json(res, 403, { error: 'Abra a configuração no próprio PC do servidor.' });
+      if (!canAccessConfiguration(req)) {
+        return json(res, 403, { error: 'Abra a configuração pelo endereço local do servidor.' });
+      }
+      if (req.headers.origin !== 'http://' + req.headers.host) {
+        return json(res, 403, { error: 'Origem inválida.' });
       }
       if (req.method !== 'POST') return json(res, 405, { error: 'Use POST.' });
       if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) {
@@ -2211,6 +2398,9 @@ const server = http.createServer(async (req, res) => {
         quarantined.clear();
         probeCacheGeneration++;
         probeCache.clear();
+        syncCache.clear();
+        vocalRetries.clear();
+        await persistSyncCache();
         vodPlaylistCache = undefined;
         await flushProbeCache();
         await sweep(true);
@@ -2246,7 +2436,7 @@ const server = http.createServer(async (req, res) => {
     const alias = '/' + config.token;
     const configurePage = ['/configure', canonical + '/configure', alias + '/configure'].includes(path.replace(/\/$/, ''));
     if (configurePage || path === '/api/config') {
-      if (!isLocalPanel(req)) return json(res, 403, { error: 'Abra a configuração no próprio PC do servidor.' });
+      if (!canAccessConfiguration(req)) return json(res, 403, { error: 'Abra a configuração pelo endereço local do servidor.' });
       if (configurePage && req.method === 'GET') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
         return res.end(await readFile(join(root, 'configure.html')));
@@ -2334,9 +2524,18 @@ const server = http.createServer(async (req, res) => {
         const settings = { ...config, language: selectedAudioMode(config) };
         let preview = [];
         let passedDeadline = false;
-        const discovery = findSources(type, id, settings, 60000, true, pairs => {
+        let publishPreview;
+        const firstPreview = new Promise(resolve => { publishPreview = resolve; });
+        const discovery = findSources(type, id, settings, 60000, true, (pairs, ready) => {
           preview = pairs;
           if (passedDeadline && searches.get(identifier) === entry) entry.result = Promise.resolve(pairs);
+          if (ready && !passedDeadline) {
+            const options = streamOptions(visiblePairs(pairs, settings.profile));
+            const target = options.some(option => option.tier === 2160) ? 3 : 4;
+            if (options.length < target) return;
+            passedDeadline = true;
+            publishPreview(pairs);
+          }
         });
         let responseTimer;
         const responseTimeout = new Promise(resolve => {
@@ -2346,7 +2545,7 @@ const server = http.createServer(async (req, res) => {
             resolve(preview);
           }, Math.max(0, streamTimeoutMs - (Date.now() - requestedAt)));
         });
-        const result = Promise.race([discovery, responseTimeout]).finally(() => clearTimeout(responseTimer));
+        const result = Promise.race([discovery, responseTimeout, firstPreview]).finally(() => clearTimeout(responseTimer));
         const entry = { expiry: Infinity, result };
         search = entry;
         searches.set(identifier, entry);
@@ -2363,8 +2562,19 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { streams: [] });
       }
       const origin = isLocal(req) ? 'http://127.0.0.1:' + port : req.headers.host === new URL(lanOrigin).host ? lanOrigin : publicOrigin;
-      const response = { streams: streamOptions(visiblePairs(pairs.filter(pair => audioPriority(pair.audio.track, selectedAudioMode(config)) > 0), config.profile))
-        .map(option => televisionStream(option, origin, type, id)) };
+      const options = streamOptions(visiblePairs(pairs.filter(pair =>
+        audioPriority(pair.audio.track, selectedAudioMode(config)) > 0), config.profile));
+      const response = { streams: options.map(option => televisionStream(option, origin, type, id)) };
+      setImmediate(() => {
+        for (const { pair } of options) {
+          if (syncInflight.size >= 4) break;
+          if (config.audioOffsetSeconds || config.sources?.some(row =>
+            row.enabled && row.url === pair.audio.source.addonManifest && row.audioOffsetSec)) continue;
+          const context = vocalContext(pair);
+          if (!context || vocalOffset(pair, context) !== undefined || vocalRetries.get(context.key) > Date.now()) continue;
+          requestVocal(pair, context).catch(error => console.warn('[sync] %s', error.code || error.name));
+        }
+      });
       if (!response.streams.length) {
         console.log('[stream] %s: %d pares verificados, nenhum elegível para as vagas do perfil', identifier, pairs.length);
       }
@@ -2438,6 +2648,17 @@ const server = http.createServer(async (req, res) => {
       }
       const subtitles = job.audioMode === 'all' && job.subtitleSource ? subtitleTracks(job.subtitleSource.source) : [];
       const audioGroup = job.renditions || [];
+      if (file === 'index.m3u8' && req.method === 'GET' && !job.vod && !job.ended &&
+          !job.eventPlaylist && !job.mediaSequence && requestURL.searchParams.get('event') === '1') {
+        const { source, duration } = job.subtitleSource;
+        const expected = (source.displaySize || source.size) + duration * (1 + audioGroup.length) * 100000;
+        const space = await statfs(job.directory).catch(() => null);
+        // EVENT is append-only. Keep the sliding window when the beginning is gone or storage is insufficient.
+        if (!job.mediaSequence && (source.displaySize || source.size) > 0 && space &&
+            expected < (Number(space.bavail) * Number(space.bsize) - androidDiskReserve) * 0.75) {
+          job.eventPlaylist = true;
+        }
+      }
       if (file === 'index.m3u8' && (audioGroup.length || subtitles.length)) {
         const master = ['#EXTM3U', '#EXT-X-VERSION:3', ...audioGroup.map(({ language, name }, i) =>
           '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="' + name + '",LANGUAGE="' + language +
@@ -2459,10 +2680,13 @@ const server = http.createServer(async (req, res) => {
       }
       const output = audioPlaylist ? job.audioPlaylists?.[Number(audioPlaylist[1])] : job;
       if (!output) return json(res, 404, {});
+      const ended = job.ended && (job.completed || job.exhaustedWithoutProgress);
       const playlist = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:' + output.target,
+        ...(job.eventPlaylist ? ['#EXT-X-PLAYLIST-TYPE:EVENT'] : []),
+        ...(!ended ? ['#EXT-X-START:TIME-OFFSET=0,PRECISE=YES'] : []),
         '#EXT-X-MEDIA-SEQUENCE:' + (output.mediaSequence || 0),
         '#EXT-X-DISCONTINUITY-SEQUENCE:' + (output.discontinuitySequence || 0), ...output.segments,
-        ...(job.ended && (job.completed || job.exhaustedWithoutProgress) ? ['#EXT-X-ENDLIST'] : []), ''].join('\n');
+        ...(ended ? ['#EXT-X-ENDLIST'] : []), ''].join('\n');
       if (job.ended && req.method === 'GET' && !audioPlaylist) job.endSent = true;
       res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' });
       return res.end(req.method === 'HEAD' ? undefined : playlist);
