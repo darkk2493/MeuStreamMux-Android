@@ -2,6 +2,7 @@ package com.meustreammux.android
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -10,12 +11,15 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -27,6 +31,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -37,6 +42,8 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.WrappingMediaSource
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.DefaultTimeBar
+import androidx.media3.ui.TimeBar
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
@@ -60,18 +67,44 @@ class PlayerActivity : Activity() {
     )
 
     private val client = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS).build()
+        .readTimeout(25, TimeUnit.SECONDS).followRedirects(true).followSslRedirects(true).build()
     private val resolver = client.newBuilder().followRedirects(false).callTimeout(18, TimeUnit.SECONDS).build()
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var player: ExoPlayer
     private lateinit var surface: PlayerView
-    private lateinit var toolbar: HorizontalScrollView
+    private lateinit var controlsOverlay: FrameLayout
+    private lateinit var titleView: TextView
+    private lateinit var clockView: TextView
+    private lateinit var timeBar: DefaultTimeBar
+    private lateinit var playPause: Button
     private lateinit var center: Button
-    private val syncButtons = mutableListOf<Button>()
+    private lateinit var syncControls: HorizontalScrollView
     private var media: Media? = null
     private var resolveCall: Call? = null
     private var offset = 0.0
     private var selectAudio = false
+    private var scrubbing = false
+    private var dialogOpen = false
+    private val hideControls = Runnable {
+        if (!scrubbing && !dialogOpen) {
+            controlsOverlay.visibility = View.GONE
+            surface.requestFocus()
+        }
+    }
+    private val tick = object : Runnable {
+        override fun run() {
+            if (controlsOverlay.visibility != View.VISIBLE) return
+            val duration = player.duration
+            timeBar.setEnabled(player.isCurrentMediaItemSeekable && duration > 0)
+            timeBar.setDuration(duration)
+            timeBar.setBufferedPosition(player.bufferedPosition)
+            if (!scrubbing) {
+                timeBar.setPosition(player.currentPosition)
+                updateClock(player.currentPosition)
+            }
+            handler.postDelayed(this, 250)
+        }
+    }
     private val applySync = Runnable {
         if (player.currentMediaItem != null) prepare(player.currentPosition, player.playWhenReady)
     }
@@ -99,60 +132,113 @@ class PlayerActivity : Activity() {
                 if (group.isTrackSupported(index)) choose(C.TRACK_TYPE_AUDIO, TrackSelectionOverride(group.mediaTrackGroup, index))
             }
             override fun onPlayerError(error: PlaybackException) {
-                notice("Falha na reprodução (" + error.errorCodeName + ").")
+                val http = generateSequence(error.cause) { it.cause }
+                    .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+                notice(if (http != null) "A fonte respondeu HTTP ${http.responseCode}."
+                    else "Falha na reprodução (" + error.errorCodeName + ").")
+                showControls()
+            }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                playPause.text = if (playWhenReady) "Pausar" else "Reproduzir"
             }
         })
 
         surface = PlayerView(this).apply {
             player = this@PlayerActivity.player
-            controllerShowTimeoutMs = 3_000
+            useController = false
+            isFocusableInTouchMode = true
+            setOnClickListener { showControls() }
         }
         val root = FrameLayout(this).apply { setBackgroundColor(0xff050508.toInt()) }
         root.addView(surface, FrameLayout.LayoutParams(-1, -1))
-        toolbar = HorizontalScrollView(this).apply {
-            isFillViewport = false
-            isHorizontalScrollBarEnabled = false
-        }
-        val controls = LinearLayout(this).apply {
+        controlsOverlay = FrameLayout(this)
+        root.addView(controlsOverlay, FrameLayout.LayoutParams(-1, -1))
+        val top = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setBackgroundColor(0xd9050508.toInt())
+        }
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(4), dp(16), dp(12))
             setBackgroundColor(0xe6050508.toInt())
         }
-        fun button(label: String, action: () -> Unit): Button = Button(this).apply {
-            text = label
-            isAllCaps = false
+        controlsOverlay.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        controlsOverlay.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        control(top, "Voltar") { finish() }
+        titleView = TextView(this).apply {
+            text = "MeuStreamMux Player"
             setTextColor(Color.WHITE)
-            background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), pill(0xff38bdf8.toInt()))
-                addState(intArrayOf(), pill(0xff8b5cf6.toInt()))
-            }
-            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(4) }
-            setOnClickListener { surface.showController(); action() }
-            controls.addView(this)
+            textSize = 19f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
+        top.addView(titleView, LinearLayout.LayoutParams(0, -2, 1f))
+        clockView = TextView(this).apply {
+            gravity = Gravity.END
+            setTextColor(Color.WHITE)
+        }
+        bottom.addView(clockView, LinearLayout.LayoutParams(-1, -2))
+        timeBar = DefaultTimeBar(this).apply {
+            setPlayedColor(0xff8b5cf6.toInt())
+            setScrubberColor(Color.WHITE)
+            setBufferedColor(0xffb6aacd.toInt())
+            setContentDescription("Posição de reprodução")
+            addListener(object : TimeBar.OnScrubListener {
+                override fun onScrubStart(timeBar: TimeBar, position: Long) {
+                    scrubbing = true
+                    showControls()
+                    updateClock(position)
+                }
+                override fun onScrubMove(timeBar: TimeBar, position: Long) = updateClock(position)
+                override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
+                    scrubbing = false
+                    if (!canceled && player.isCurrentMediaItemSeekable) player.seekTo(position)
+                    showControls()
+                }
+            })
+        }
+        bottom.addView(timeBar, LinearLayout.LayoutParams(-1, dp(30)))
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val scroller = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        scroller.addView(row)
+        bottom.addView(scroller)
+        control(row, "−10s") { skip(-10_000) }.contentDescription = "Retroceder 10 segundos"
+        playPause = control(row, "Reproduzir") {
+            if (player.playWhenReady) player.pause() else player.play()
+        }
+        control(row, "+10s") { skip(10_000) }.contentDescription = "Avançar 10 segundos"
+        control(row, "Áudio") { showTracks(C.TRACK_TYPE_AUDIO) }
+        control(row, "Legendas") { showTracks(C.TRACK_TYPE_TEXT) }
+        val syncRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        syncControls = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(syncRow)
+        }
+        bottom.addView(syncControls)
+        val syncLabel = TextView(this).apply {
+            text = "Sincronia de voz"
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, dp(10), 0)
+        }
+        syncRow.addView(syncLabel)
         for ((index, step) in listOf(-0.5, -0.1, 0.0, 0.1, 0.5).withIndex()) {
-            val control = button(label(step)) {
+            val control = control(syncRow, label(step)) {
                 offset = if (step == 0.0) 0.0 else (offset + step).coerceIn(-60.0, 60.0)
                 center.text = label(offset)
                 handler.removeCallbacks(applySync)
                 handler.postDelayed(applySync, 300)
             }
-            if (index == 2) center = control
-            syncButtons += control
+            if (index == 2) {
+                center = control
+                center.contentDescription = "Zerar atraso de áudio"
+            }
         }
-        button("Áudio") { showTracks(C.TRACK_TYPE_AUDIO) }
-        button("Legendas") { showTracks(C.TRACK_TYPE_TEXT) }
-        toolbar.addView(controls)
-        root.addView(toolbar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
-            topMargin = dp(12)
-            marginEnd = dp(12)
-        })
-        toolbar.visibility = View.GONE
-        surface.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
-            if (visibility != View.VISIBLE && toolbar.hasFocus()) surface.requestFocus()
-            toolbar.visibility = visibility
-        })
+        controlsOverlay.visibility = View.GONE
         setContentView(root)
-        syncButtons.forEach { it.visibility = View.GONE }
+        syncControls.visibility = View.GONE
         if (intent.data == null) {
             AlertDialog.Builder(this).setTitle("MeuStreamMux Player")
                 .setMessage("Abra um vídeo no Nuvio e selecione MeuStreamMux Player. Para fontes MeuStreamMux, use o endereço do servidor na rede local.")
@@ -164,6 +250,64 @@ class PlayerActivity : Activity() {
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun control(row: LinearLayout, label: String, action: () -> Unit): Button = Button(this).apply {
+        text = label
+        isAllCaps = false
+        setTextColor(Color.WHITE)
+        minimumWidth = 0
+        minWidth = 0
+        setPadding(dp(10), 0, dp(10), 0)
+        background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), pill(0xff38bdf8.toInt()))
+            addState(intArrayOf(), pill(0xff3a2a57.toInt()))
+        }
+        layoutParams = LinearLayout.LayoutParams(-2, dp(40)).apply { marginEnd = dp(6) }
+        setOnClickListener { showControls(); action() }
+        row.addView(this)
+    }
+
+    private fun showControls() {
+        val wasHidden = controlsOverlay.visibility != View.VISIBLE
+        controlsOverlay.visibility = View.VISIBLE
+        if (wasHidden) playPause.requestFocus()
+        handler.removeCallbacks(tick)
+        handler.post(tick)
+        handler.removeCallbacks(hideControls)
+        handler.postDelayed(hideControls, 3_000)
+    }
+
+    private fun skip(delta: Long) {
+        if (!player.isCurrentMediaItemSeekable) return
+        val lastPosition = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+        player.seekTo((player.currentPosition + delta).coerceIn(0, lastPosition))
+    }
+
+    private fun updateClock(position: Long) {
+        fun time(ms: Long): String {
+            if (ms < 0) return "—"
+            val total = ms / 1000
+            val hours = total / 3600
+            val minutes = total / 60 % 60
+            val seconds = total % 60
+            return if (hours > 0) String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds)
+            else String.format(Locale.ROOT, "%02d:%02d", minutes, seconds)
+        }
+        clockView.text = "${time(position)} / ${time(player.duration)}"
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode != KeyEvent.KEYCODE_BACK && !dialogOpen) {
+            val wasHidden = controlsOverlay.visibility != View.VISIBLE
+            showControls()
+            if (wasHidden && event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER) return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.action == MotionEvent.ACTION_DOWN && !dialogOpen) showControls()
+        return super.dispatchTouchEvent(event)
+    }
     private fun pill(border: Int) = GradientDrawable().apply {
         setColor(0xff11101b.toInt())
         setStroke(dp(2), border)
@@ -203,7 +347,7 @@ class PlayerActivity : Activity() {
         val startMs = (seconds.coerceAtMost(999999.0) * 1000).roundToLong()
         fun fallback() {
             if (!streamList) {
-                start(Media(video = uri))
+                start(Media(video = uri, mime = MimeTypes.APPLICATION_M3U8))
                 return
             }
             requestJson(http) { data ->
@@ -282,17 +426,24 @@ class PlayerActivity : Activity() {
     private fun start(value: Media) {
         media = value
         offset = value.offset
+        titleView.text = value.title.ifBlank {
+            intent.getCharSequenceExtra(Intent.EXTRA_TITLE)?.toString().orEmpty().ifBlank { "MeuStreamMux Player" }
+        }
         center.text = label(offset)
-        syncButtons.forEach { it.visibility = if (value.audio == null) View.GONE else View.VISIBLE }
+        syncControls.visibility = if (value.audio == null) View.GONE else View.VISIBLE
         selectAudio = value.audioOrdinal >= 0
         prepare(value.startMs, true)
-        surface.showController()
+        showControls()
     }
 
     private fun source(uri: Uri, headers: Map<String, String>, mime: String?): MediaSource {
-        val network = OkHttpDataSource.Factory(client).setDefaultRequestProperties(headers)
+        val network = OkHttpDataSource.Factory(client)
+            .setUserAgent("Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
+            .setDefaultRequestProperties(headers)
         val item = MediaItem.Builder().setUri(uri)
-        if (mime.equals("application/x-mpegURL", true) || mime.equals(MimeTypes.APPLICATION_M3U8, true)) {
+        val path = uri.path.orEmpty()
+        if (mime.equals("application/x-mpegURL", true) || mime.equals(MimeTypes.APPLICATION_M3U8, true) ||
+            path.endsWith(".m3u8", true) || path.endsWith("/stream/", true)) {
             item.setMimeType(MimeTypes.APPLICATION_M3U8)
         }
         return DefaultMediaSourceFactory(DefaultDataSource.Factory(this, network)).createMediaSource(item.build())
@@ -327,11 +478,14 @@ class PlayerActivity : Activity() {
             val format = group.getTrackFormat(index)
             format.label ?: format.language ?: "Faixa ${ordinal + 1}"
         }
+        dialogOpen = true
         AlertDialog.Builder(this).setTitle(if (type == C.TRACK_TYPE_AUDIO) "Áudio" else "Legendas")
             .setItems((labels + "Desligar").toTypedArray()) { _, index ->
                 val track = choices.getOrNull(index)
                 choose(type, track?.let { TrackSelectionOverride(it.first.mediaTrackGroup, it.second) })
-                surface.showController()
+            }.setOnDismissListener {
+                dialogOpen = false
+                showControls()
             }.show()
     }
 
