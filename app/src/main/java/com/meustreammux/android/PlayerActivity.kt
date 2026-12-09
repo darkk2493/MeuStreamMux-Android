@@ -18,6 +18,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -77,7 +78,7 @@ class PlayerActivity : Activity() {
     private lateinit var titleView: TextView
     private lateinit var clockView: TextView
     private lateinit var timeBar: DefaultTimeBar
-    private lateinit var playPause: Button
+    private lateinit var playPause: ImageButton
     private lateinit var center: Button
     private lateinit var syncControls: HorizontalScrollView
     private var media: Media? = null
@@ -140,7 +141,8 @@ class PlayerActivity : Activity() {
                 showControls()
             }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                playPause.text = if (playWhenReady) "Pausar" else "Reproduzir"
+                playPause.setImageResource(if (playWhenReady) R.drawable.player_pause else R.drawable.player_play)
+                playPause.contentDescription = if (playWhenReady) "Pausar" else "Reproduzir"
             }
         })
 
@@ -154,46 +156,50 @@ class PlayerActivity : Activity() {
         root.addView(surface, FrameLayout.LayoutParams(-1, -1))
         controlsOverlay = FrameLayout(this)
         root.addView(controlsOverlay, FrameLayout.LayoutParams(-1, -1))
-        val top = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            setBackgroundColor(0xd9050508.toInt())
-        }
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(4), dp(16), dp(12))
-            setBackgroundColor(0xe6050508.toInt())
+            setPadding(dp(24), dp(24), dp(24), dp(12))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x00000000, 0xe6050508.toInt()))
         }
-        controlsOverlay.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         controlsOverlay.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-        control(top, "Voltar") { finish() }
         titleView = TextView(this).apply {
-            text = "MeuStreamMux Player"
             setTextColor(Color.WHITE)
-            textSize = 19f
+            textSize = 21f
+            setPadding(dp(24), dp(16), dp(24), dp(24))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xb3050508.toInt(), 0x00000000))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        top.addView(titleView, LinearLayout.LayoutParams(0, -2, 1f))
+        controlsOverlay.addView(titleView, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         clockView = TextView(this).apply {
             gravity = Gravity.END
-            setTextColor(Color.WHITE)
+            textSize = 13f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextColor(0xffe7e2ee.toInt())
         }
         bottom.addView(clockView, LinearLayout.LayoutParams(-1, -2))
         timeBar = DefaultTimeBar(this).apply {
             setPlayedColor(0xff8b5cf6.toInt())
-            setScrubberColor(Color.WHITE)
-            setBufferedColor(0xffb6aacd.toInt())
+            setScrubberColor(Color.TRANSPARENT)
+            setBufferedColor(0x88ffffff.toInt())
+            setUnplayedColor(0x40ffffff)
+            setOnFocusChangeListener { _, focused ->
+                setScrubberColor(if (focused || scrubbing) Color.WHITE else Color.TRANSPARENT)
+            }
             setContentDescription("Posição de reprodução")
             addListener(object : TimeBar.OnScrubListener {
                 override fun onScrubStart(timeBar: TimeBar, position: Long) {
                     scrubbing = true
+                    setScrubberColor(Color.WHITE)
                     showControls()
                     updateClock(position)
                 }
                 override fun onScrubMove(timeBar: TimeBar, position: Long) = updateClock(position)
                 override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
                     scrubbing = false
+                    setScrubberColor(if (this@apply.hasFocus()) Color.WHITE else Color.TRANSPARENT)
                     if (!canceled && player.isCurrentMediaItemSeekable) player.seekTo(position)
                     showControls()
                 }
@@ -201,21 +207,20 @@ class PlayerActivity : Activity() {
         }
         bottom.addView(timeBar, LinearLayout.LayoutParams(-1, dp(30)))
         val row = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER
         }
-        val scroller = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        scroller.addView(row)
-        bottom.addView(scroller)
-        control(row, "−10s") { skip(-10_000) }.contentDescription = "Retroceder 10 segundos"
-        playPause = control(row, "Reproduzir") {
+        bottom.addView(row, LinearLayout.LayoutParams(-1, -2))
+        iconControl(row, R.drawable.player_rewind, "Retroceder 10 segundos") { skip(-10_000) }
+        playPause = iconControl(row, R.drawable.player_play, "Reproduzir", emphasized = true) {
             if (player.playWhenReady) player.pause() else player.play()
         }
-        control(row, "+10s") { skip(10_000) }.contentDescription = "Avançar 10 segundos"
-        control(row, "Áudio") { showTracks(C.TRACK_TYPE_AUDIO) }
-        control(row, "Legendas") { showTracks(C.TRACK_TYPE_TEXT) }
-        val syncRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        iconControl(row, R.drawable.player_forward, "Avançar 10 segundos") { skip(10_000) }
+        iconControl(row, R.drawable.player_audio, "Faixa de áudio") { showTracks(C.TRACK_TYPE_AUDIO) }
+        iconControl(row, R.drawable.player_captions, "Legendas") { showTracks(C.TRACK_TYPE_TEXT) }
+        val syncRow = LinearLayout(this).apply { gravity = Gravity.CENTER }
         syncControls = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
+            isFillViewport = true
             addView(syncRow)
         }
         bottom.addView(syncControls)
@@ -257,6 +262,18 @@ class PlayerActivity : Activity() {
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun iconControl(
+        row: LinearLayout, icon: Int, label: String, emphasized: Boolean = false, action: () -> Unit
+    ): ImageButton = ImageButton(this).apply {
+        contentDescription = label
+        setImageResource(icon)
+        isFocusable = true
+        background = controlBackground(emphasized)
+        val size = dp(if (emphasized) 48 else 40)
+        row.addView(this, LinearLayout.LayoutParams(size, size).apply { setMargins(dp(4), dp(2), dp(4), dp(2)) })
+        setOnClickListener { showControls(); action() }
+    }
+
     private fun control(row: LinearLayout, label: String, action: () -> Unit): Button = Button(this).apply {
         text = label
         isAllCaps = false
@@ -264,10 +281,7 @@ class PlayerActivity : Activity() {
         minimumWidth = 0
         minWidth = 0
         setPadding(dp(10), 0, dp(10), 0)
-        background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), pill(0xff38bdf8.toInt()))
-            addState(intArrayOf(), pill(0xff3a2a57.toInt()))
-        }
+        background = controlBackground()
         layoutParams = LinearLayout.LayoutParams(-2, dp(40)).apply { marginEnd = dp(6) }
         setOnClickListener { showControls(); action() }
         row.addView(this)
@@ -291,7 +305,7 @@ class PlayerActivity : Activity() {
 
     private fun updateClock(position: Long) {
         fun time(ms: Long): String {
-            if (ms < 0) return "—"
+            if (ms < 0) return "00:00"
             val total = ms / 1000
             val hours = total / 3600
             val minutes = total / 60 % 60
@@ -315,10 +329,14 @@ class PlayerActivity : Activity() {
         if (event.action == MotionEvent.ACTION_DOWN && !dialogOpen) showControls()
         return super.dispatchTouchEvent(event)
     }
-    private fun pill(border: Int) = GradientDrawable().apply {
-        setColor(0xff11101b.toInt())
-        setStroke(dp(2), border)
-        cornerRadius = dp(8).toFloat()
+    private fun controlBackground(emphasized: Boolean = false) = StateListDrawable().apply {
+        fun shape(fill: Int, border: Int) = GradientDrawable().apply {
+            setColor(fill)
+            setStroke(dp(2), border)
+            cornerRadius = dp(24).toFloat()
+        }
+        addState(intArrayOf(android.R.attr.state_focused), shape(0xff503889.toInt(), 0xffe6d8ff.toInt()))
+        addState(intArrayOf(), shape(if (emphasized) 0xff7048ca.toInt() else 0x332a2039, Color.TRANSPARENT))
     }
     private fun label(seconds: Double): String = if (kotlin.math.abs(seconds) < 0.05) "0.0s"
         else String.format(Locale.ROOT, "%+.1fs", seconds)
@@ -434,8 +452,9 @@ class PlayerActivity : Activity() {
         media = value
         offset = value.offset
         titleView.text = value.title.ifBlank {
-            intent.getCharSequenceExtra(Intent.EXTRA_TITLE)?.toString().orEmpty().ifBlank { "MeuStreamMux Player" }
+            intent.getCharSequenceExtra(Intent.EXTRA_TITLE)?.toString().orEmpty()
         }
+        titleView.visibility = if (titleView.text.isBlank()) View.GONE else View.VISIBLE
         center.text = label(offset)
         syncControls.visibility = if (value.audio == null) View.GONE else View.VISIBLE
         selectAudio = value.audioOrdinal >= 0
