@@ -23,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -30,6 +31,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
@@ -76,6 +78,8 @@ class PlayerActivity : Activity() {
     private lateinit var surface: PlayerView
     private lateinit var controlsOverlay: FrameLayout
     private lateinit var titleView: TextView
+    private lateinit var technicalBadges: LinearLayout
+    private lateinit var technicalDetails: TextView
     private lateinit var clockView: TextView
     private lateinit var timeBar: DefaultTimeBar
     private lateinit var playPause: ImageButton
@@ -100,6 +104,7 @@ class PlayerActivity : Activity() {
             timeBar.setEnabled(player.isCurrentMediaItemSeekable && duration > 0)
             timeBar.setDuration(duration)
             timeBar.setBufferedPosition(player.bufferedPosition)
+            updateTechnicalInfo()
             if (!scrubbing) {
                 timeBar.setPosition(player.currentPosition)
                 updateClock(player.currentPosition)
@@ -126,6 +131,7 @@ class PlayerActivity : Activity() {
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).setPreferredAudioLanguages("por", "pt-BR", "pt").build()
         player.addListener(object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) {
+                updateTechnicalInfo()
                 if (!selectAudio) return
                 val choices = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
                     .flatMap { group -> (0 until group.length).map { group to it } }
@@ -133,6 +139,7 @@ class PlayerActivity : Activity() {
                 selectAudio = false
                 if (group.isTrackSupported(index)) choose(C.TRACK_TYPE_AUDIO, TrackSelectionOverride(group.mediaTrackGroup, index))
             }
+            override fun onVideoSizeChanged(videoSize: VideoSize) = updateTechnicalInfo()
             override fun onPlayerError(error: PlaybackException) {
                 val http = generateSequence(error.cause) { it.cause }
                     .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
@@ -163,16 +170,38 @@ class PlayerActivity : Activity() {
                 intArrayOf(0x00000000, 0xe6050508.toInt()))
         }
         controlsOverlay.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-        titleView = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            textSize = 21f
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(16), dp(24), dp(24))
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(0xb3050508.toInt(), 0x00000000))
+        }
+        titleView = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 21f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        controlsOverlay.addView(titleView, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        header.addView(titleView)
+        technicalBadges = LinearLayout(this).apply { setPadding(0, dp(6), 0, 0) }
+        header.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isFocusable = false
+            addView(technicalBadges)
+        })
+        technicalDetails = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(0xe6050508.toInt())
+                setStroke(dp(1), 0xff64479a.toInt())
+            }
+            visibility = View.GONE
+        }
+        header.addView(technicalDetails, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+        controlsOverlay.addView(header, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         clockView = TextView(this).apply {
             gravity = Gravity.END
             textSize = 13f
@@ -217,6 +246,10 @@ class PlayerActivity : Activity() {
         iconControl(row, R.drawable.player_forward, "Avançar 10 segundos") { skip(10_000) }
         iconControl(row, R.drawable.player_audio, "Faixa de áudio") { showTracks(C.TRACK_TYPE_AUDIO) }
         iconControl(row, R.drawable.player_captions, "Legendas") { showTracks(C.TRACK_TYPE_TEXT) }
+        control(row, "Info") {
+            technicalDetails.visibility = if (technicalDetails.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            updateTechnicalInfo()
+        }
         val syncRow = LinearLayout(this).apply { gravity = Gravity.CENTER }
         syncControls = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -262,6 +295,110 @@ class PlayerActivity : Activity() {
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private var badgeLabels = emptyList<String>()
+
+    private fun updateTechnicalInfo() {
+        if (!::technicalBadges.isInitialized || controlsOverlay.visibility != View.VISIBLE) return
+        fun selected(type: Int): Format? {
+            return player.currentTracks.groups.filter { it.type == type }
+                .flatMap { group -> (0 until group.length).filter { group.isTrackSelected(it) }
+                    .map { group.getTrackFormat(it) } }.singleOrNull()
+        }
+        val video = player.videoFormat ?: selected(C.TRACK_TYPE_VIDEO)
+        val audio = player.audioFormat ?: selected(C.TRACK_TYPE_AUDIO)
+        val width = player.videoSize.width.takeIf { it > 0 } ?: video?.width ?: 0
+        val height = player.videoSize.height.takeIf { it > 0 } ?: video?.height ?: 0
+        val resolution = when {
+            height == 2160 -> "4K 2160p"
+            width >= 3840 && height in 1..2159 -> "4K"
+            height > 0 -> "${height}p"
+            else -> null
+        }
+        val videoCodec = codecName(video)
+        val audioCodec = codecName(audio)
+        val color = video?.colorInfo
+        val hdr = when {
+            video?.sampleMimeType == "video/dolby-vision" ||
+                video?.codecs?.substringBefore('.')?.lowercase(Locale.ROOT) in DOLBY_VISION_CODES -> "Dolby Vision"
+            color?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
+            color?.colorTransfer == C.COLOR_TRANSFER_ST2084 ->
+                if (color?.hdrStaticInfo != null) "HDR10" else "HDR (PQ)"
+            else -> null
+        }
+        val language = audio?.language?.takeIf { it.isNotBlank() && !it.equals("und", true) }?.let {
+            when (it.lowercase(Locale.ROOT).replace('_', '-')) {
+                "pt-br", "por-br" -> "PT-BR"
+                "pt", "por" -> "PT"
+                else -> it.uppercase(Locale.ROOT)
+            }
+        }
+        val fps = video?.frameRate?.takeIf { it.isFinite() && it > 0 }?.let {
+            String.format(Locale.ROOT, "%.2f fps", it)
+        }
+        val videoBitrate = bitrate(video)
+        val groups = listOfNotNull(
+            resolution,
+            listOfNotNull(videoCodec, hdr).joinToString(" · ").ifBlank { null },
+            listOfNotNull(audioCodec, language).joinToString(" · ").ifBlank { null },
+            listOfNotNull(fps, videoBitrate).joinToString(" • ").ifBlank { null }
+        )
+        if (groups != badgeLabels) {
+            badgeLabels = groups
+            technicalBadges.removeAllViews()
+            groups.forEach { label ->
+                technicalBadges.addView(TextView(this).apply {
+                    text = label
+                    textSize = 12f
+                    setTextColor(0xffeee9f6.toInt())
+                    setPadding(dp(8), dp(3), dp(8), dp(3))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(8).toFloat()
+                        setColor(0xd9251d35.toInt())
+                    }
+                }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+            }
+        }
+        if (technicalDetails.visibility == View.VISIBLE) {
+            val dimensions = if (width > 0 && height > 0) "$width × $height" else resolution
+            val channels = audio?.channelCount?.takeIf { it > 0 }?.let { "$it canais" }
+            val sampleRate = audio?.sampleRate?.takeIf { it > 0 }?.let { "$it Hz" }
+            val videoFields = listOfNotNull(dimensions, videoCodec, hdr, fps, videoBitrate, video?.codecs)
+            val audioFields = listOfNotNull(audioCodec, language, channels, sampleRate, bitrate(audio))
+            val details = "Vídeo  ${videoFields.joinToString(" · ").ifBlank { "Dados indisponíveis" }}\n" +
+                "Áudio  ${audioFields.joinToString(" · ").ifBlank { "Dados indisponíveis" }}"
+            if (technicalDetails.text != details) technicalDetails.text = details
+        }
+    }
+
+    private fun bitrate(format: Format?): String? {
+        format ?: return null
+        val average = format.averageBitrate > 0
+        val value = if (average) format.averageBitrate else format.peakBitrate
+        if (value <= 0) return null
+        val rate = if (value >= 1_000_000) String.format(Locale.ROOT, "%.1f Mbps", value / 1_000_000.0)
+        else String.format(Locale.ROOT, "%.0f kbps", value / 1_000.0)
+        return if (average) rate else "$rate pico"
+    }
+
+    private fun codecName(format: Format?): String? = when (val mime = format?.sampleMimeType) {
+        "video/hevc" -> "HEVC"
+        "video/avc" -> "H.264"
+        "video/dolby-vision" -> "Dolby Vision"
+        "video/av01" -> "AV1"
+        "video/x-vnd.on2.vp9" -> "VP9"
+        "audio/eac3" -> "EAC3"
+        "audio/eac3-joc" -> "EAC3 Atmos"
+        "audio/ac3" -> "AC3"
+        "audio/mp4a-latm" -> "AAC"
+        "audio/true-hd" -> "TrueHD"
+        "audio/vnd.dts" -> "DTS"
+        "audio/vnd.dts.hd" -> "DTS-HD"
+        "audio/opus" -> "Opus"
+        "audio/flac" -> "FLAC"
+        "audio/mpeg" -> "MP3"
+        else -> mime?.substringAfter('/')?.uppercase(Locale.ROOT)
+    }
     private fun iconControl(
         row: LinearLayout, icon: Int, label: String, emphasized: Boolean = false, action: () -> Unit
     ): ImageButton = ImageButton(this).apply {
@@ -540,6 +677,7 @@ class PlayerActivity : Activity() {
     }
 
     companion object {
+        private val DOLBY_VISION_CODES = setOf("dvhe", "dvh1", "dvav", "dva1", "dav1")
         const val EXTRA_PLAYBACK = "com.meustreammux.android.PLAYBACK"
         private val STREAM_PATH = Regex("^/(?:[^/]+/){0,2}stream/(movie|series)/[^/]+\\.json$")
         private val CARD_PATH = Regex("^/hls/([\\w.-]{1,395})(?:/at/(\\d+(?:\\.\\d+)?))?/index\\.m3u8$")
