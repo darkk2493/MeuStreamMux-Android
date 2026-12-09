@@ -46,6 +46,10 @@ android {
         }
     }
     packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/lib*.so" } }
+    sourceSets.getByName("main").apply {
+        assets.setSrcDirs(emptyList<String>())
+        jniLibs.setSrcDirs(emptyList<String>())
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

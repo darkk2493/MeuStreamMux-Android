@@ -39,6 +39,8 @@ import androidx.media3.exoplayer.source.WrappingMediaSource
 import androidx.media3.ui.PlayerView
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -59,6 +61,7 @@ class PlayerActivity : Activity() {
 
     private val client = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS).build()
+    private val resolver = client.newBuilder().followRedirects(false).callTimeout(18, TimeUnit.SECONDS).build()
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var player: ExoPlayer
     private lateinit var surface: PlayerView
@@ -150,7 +153,14 @@ class PlayerActivity : Activity() {
         })
         setContentView(root)
         syncButtons.forEach { it.visibility = View.GONE }
-        open(intent.data, intent.type)
+        if (intent.data == null) {
+            AlertDialog.Builder(this).setTitle("MeuStreamMux Player")
+                .setMessage("Abra um vídeo no Nuvio e selecione MeuStreamMux Player. Para fontes MeuStreamMux, use o endereço do servidor na rede local.")
+                .setPositiveButton("Fechar") { _, _ -> finish() }
+                .setOnCancelListener { finish() }.show()
+        } else {
+            open(intent.data, intent.type)
+        }
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -175,37 +185,93 @@ class PlayerActivity : Activity() {
             finish()
             return
         }
-        if (uri.host !in setOf("localhost", "127.0.0.1") || uri.port != 7000 ||
-            !(uri.path.orEmpty().contains("/stream/") || uri.path.orEmpty().startsWith("/hls/"))) {
+        val http = uri.toString().toHttpUrlOrNull()
+        val path = http?.encodedPath.orEmpty()
+        val streamList = STREAM_PATH.matches(path)
+        val card = CARD_PATH.matchEntire(path)
+        if (http == null || http.port !in setOf(7000, 7001) || (!streamList && card == null)) {
             start(Media(video = uri, mime = mime))
             return
         }
-        val endpoint = Uri.parse("http://127.0.0.1:7000/api/player/resolve").buildUpon()
-            .appendQueryParameter("url", uri.toString()).build()
-        resolveCall = client.newBuilder().followRedirects(false).callTimeout(22, TimeUnit.SECONDS).build()
-            .newCall(Request.Builder().url(endpoint.toString()).build())
-        resolveCall?.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                if (!call.isCanceled()) runOnUiThread { notice("Inicie o servidor Player TV na porta 7000 e atualize as fontes.") }
+        val base = http.newBuilder().query(null).fragment(null)
+        val resolveUrl = base.encodedPath("/api/player/resolve").addQueryParameter("url", http.toString()).build()
+        val metaUrl = card?.let {
+            http.newBuilder().query(null).fragment(null).encodedPath("/api/player/meta/" + it.groupValues[1]).build()
+        }
+        val seconds = (card?.groupValues?.get(2)?.toDoubleOrNull() ?: http.queryParameter("start")?.toDoubleOrNull() ?: 0.0)
+            .takeIf { it.isFinite() && it >= 0 } ?: 0.0
+        val startMs = (seconds.coerceAtMost(999999.0) * 1000).roundToLong()
+        fun fallback() {
+            if (!streamList) {
+                start(Media(video = uri))
+                return
             }
-            override fun onResponse(call: Call, response: Response) {
-                val resolved = response.use {
-                    if (!it.isSuccessful) null else runCatching {
-                        val data = JSONObject(it.body?.string().orEmpty())
-                        Media(Uri.parse(data.getString("videoUrl")), data.optString("audioUrl")
-                            .takeIf { value -> value.isNotBlank() && value != "null" }?.let(Uri::parse),
-                            data.optString("title"), headers(data, "videoHeaders"), headers(data, "audioHeaders"),
-                            data.optInt("audioTrackOrdinal", -1), data.optDouble("offsetSeconds", 0.0),
-                            (data.optDouble("startSeconds", 0.0) * 1000).roundToLong())
-                    }.getOrNull()
+            requestJson(http) { data ->
+                val streams = data?.optJSONArray("streams")
+                val candidate = (0 until (streams?.length() ?: 0)).firstNotNullOfOrNull { index ->
+                    val item = streams?.optJSONObject(index)
+                    playbackUrl(http, item?.optString("url").orEmpty())?.let { Uri.parse(it.toString()) }
                 }
-                runOnUiThread {
-                    if (isDestroyed || isFinishing) return@runOnUiThread
-                    if (resolved == null) notice("Par direto indisponível. Atualize as fontes no Nuvio.")
-                    else start(resolved)
-                }
+                if (candidate == null) notice("Nenhuma fonte reproduzível. Confira o servidor no PC e atualize a lista.")
+                else start(Media(video = candidate))
             }
-        })
+        }
+        requestJson(resolveUrl) { data ->
+            val direct = directMedia(data, startMs)
+            when {
+                direct != null -> start(direct)
+                metaUrl != null -> requestJson(metaUrl, timeoutMs = 3000) { meta ->
+                    directMedia(meta, startMs)?.let(::start) ?: fallback()
+                }
+                else -> fallback()
+            }
+        }
+    }
+
+    private fun playbackUrl(server: HttpUrl, value: String): HttpUrl? {
+        if (value.isBlank()) return null
+        val target = server.resolve(value) ?: return null
+        if (target.host in setOf("localhost", "127.0.0.1") && target.port == server.port &&
+            CARD_PATH.matches(target.encodedPath)) {
+            return target.newBuilder().scheme(server.scheme).host(server.host).port(server.port).build()
+        }
+        return target
+    }
+
+    private fun requestJson(url: HttpUrl, timeoutMs: Int = 18_000, onResult: (JSONObject?) -> Unit) {
+        fun deliver(data: JSONObject?) = runOnUiThread {
+            if (!isDestroyed && !isFinishing) onResult(data)
+        }
+        resolveCall = resolver.newCall(Request.Builder().url(url).build()).also { call ->
+            call.timeout().timeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    deliver(null)
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    val data = response.use {
+                        if (!it.isSuccessful) null else runCatching {
+                            JSONObject(it.peekBody(512 * 1024L).string())
+                        }.getOrNull()
+                    }
+                    deliver(data)
+                }
+            })
+        }
+    }
+
+    private fun directMedia(data: JSONObject?, fallbackStartMs: Long): Media? {
+        data ?: return null
+        val video = data.optString("videoUrl").toHttpUrlOrNull() ?: return null
+        val audio = data.optString("audioUrl").takeUnless { it.isBlank() || it == "null" }
+        val audioUrl = audio?.toHttpUrlOrNull()
+        if (audio != null && audioUrl == null) return null
+        val offsetSeconds = data.optDouble("offsetSeconds", 0.0).takeIf { it.isFinite() } ?: 0.0
+        val startMs = data.optDouble("startSeconds").takeIf { it.isFinite() && it >= 0 }
+            ?.let { (it.coerceAtMost(999999.0) * 1000).roundToLong() } ?: fallbackStartMs
+        return Media(Uri.parse(video.toString()), audioUrl?.let { Uri.parse(it.toString()) },
+            data.optString("title"), headers(data, "videoHeaders"), headers(data, "audioHeaders"),
+            data.optInt("audioTrackOrdinal", -1), offsetSeconds, startMs)
     }
 
     private fun headers(data: JSONObject, key: String): Map<String, String> {
@@ -291,5 +357,10 @@ class PlayerActivity : Activity() {
                 }
             })
         }
+    }
+
+    private companion object {
+        val STREAM_PATH = Regex("^/(?:[^/]+/){0,2}stream/(movie|series)/[^/]+\\.json$")
+        val CARD_PATH = Regex("^/hls/([\\w.-]{1,395})(?:/at/(\\d+(?:\\.\\d+)?))?/index\\.m3u8$")
     }
 }
