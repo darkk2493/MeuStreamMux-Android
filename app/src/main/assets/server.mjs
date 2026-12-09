@@ -2720,7 +2720,31 @@ const server = http.createServer(async (req, res) => {
       const origin = isLocal(req) ? 'http://127.0.0.1:' + port : req.headers.host === new URL(lanOrigin).host ? lanOrigin : publicOrigin;
       return json(res, 200, { ...manifest, logo: origin + '/logo.svg' });
     }
-    const stream = addon !== null && path.startsWith(addon + '/') && /^\/stream\/(movie|series)\/([^/]{1,640})\.json$/.exec(path.slice(addon.length));
+    const direct = path === '/api/player/resolve';
+    let directIdentity, directStart = 0, directStream;
+    if (direct) {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!isLocal(req) || req.headers.origin ||
+          req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'none') {
+        return json(res, 403, { error: 'Use o player nativo neste aparelho.' });
+      }
+      if (req.method !== 'GET') return json(res, 405, { error: 'Método não permitido.' });
+      const mediaUrl = URL.parse(requestURL.searchParams.get('url') || '');
+      if (!mediaUrl || !['http:', 'https:'].includes(mediaUrl.protocol) ||
+          !['localhost', '127.0.0.1'].includes(mediaUrl.hostname) || mediaUrl.port !== String(port) ||
+          mediaUrl.username || mediaUrl.password) return json(res, 400, { error: 'Link local inválido.' });
+      const card = /^\/hls\/([\w.-]{1,395})(?:\/at\/(\d{1,6}\.\d{3}))?\/index\.m3u8$/.exec(mediaUrl.pathname);
+      if (card) {
+        directIdentity = playbackIdentity(card[1]);
+        if (!directIdentity?.videoKey) return json(res, 404, { error: 'Card inválido ou expirado.' });
+        directStart = Number(card[2] ?? mediaUrl.searchParams.get('start')) || 0;
+        directStream = [null, directIdentity.type, directIdentity.id];
+      } else {
+        directStream = /^(?:\/(?:a\/)?[\w-]+)?\/stream\/(movie|series)\/([\w:.%-]{1,640})\.json$/.exec(mediaUrl.pathname);
+      }
+      if (!directStream) return json(res, 400, { error: 'Selecione um card do MeuStreamMux.' });
+    }
+    const stream = directStream || (addon !== null && path.startsWith(addon + '/') && /^\/stream\/(movie|series)\/([^/]{1,640})\.json$/.exec(path.slice(addon.length)));
     if (stream) {
       const requestedAt = Date.now();
       const [, type, encodedID] = stream;
@@ -2794,6 +2818,25 @@ const server = http.createServer(async (req, res) => {
       const origin = isLocal(req) ? 'http://127.0.0.1:' + port : req.headers.host === new URL(lanOrigin).host ? lanOrigin : publicOrigin;
       const options = streamOptions(visiblePairs(pairs.filter(pair =>
         audioPriority(pair.audio.track, selectedAudioMode(config)) > 0), config.profile));
+      if (direct) {
+        const option = options.find(item => !directIdentity || item.tier === directIdentity.tier &&
+          item.videoKey === directIdentity.videoKey &&
+          (!directIdentity.audioKey || audioCardKey(item.pair.audio) === directIdentity.audioKey));
+        if (!option) return json(res, 404, { error: 'Atualize a lista de fontes.' });
+        const { pair } = option;
+        const video = pair.video.source, audio = pair.audio.source;
+        return json(res, 200, {
+          title: video.filename || video.label || id,
+          videoUrl: video.url,
+          audioUrl: video === audio ? null : audio.url,
+          videoHeaders: inputHeaders(video),
+          audioHeaders: video === audio ? null : inputHeaders(audio),
+          audioTrackOrdinal: audio.tracks.filter(track => track.codec_type === 'audio')
+            .findIndex(track => track.index === pair.audio.track.index),
+          offsetSeconds: video === audio ? 0 : audioAdjustment(newJob({ type, id }), pair),
+          startSeconds: Math.max(0, Math.min(directStart, 999999))
+        });
+      }
       const response = { streams: options.map(option => televisionStream(option, origin, type, id)) };
       setImmediate(() => enqueueCardVocals(options));
       if (!response.streams.length) {

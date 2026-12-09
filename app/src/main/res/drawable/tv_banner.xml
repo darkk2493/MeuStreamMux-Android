@@ -1,3 +1,17 @@
-<?xml version="1.0" encoding="utf-8"?>
-<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
-    android:src="@drawable/meustreammux_tv_banner" android:gravity="fill" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp" android:height="180dp" android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#050508" android:pathData="M0,0H320V180H0Z" />
+    <path android:fillColor="#171226" android:pathData="M96,32H224Q240,32 240,48V132Q240,148 224,148H96Q80,148 80,132V48Q80,32 96,32Z" />
+    <path android:pathData="M140,63Q140,57 146,60L198,86Q205,90 198,94L146,120Q140,123 140,117Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="140" android:startY="58" android:endX="188" android:endY="121">
+                <item android:offset="0" android:color="#FFF8FF" />
+                <item android:offset="0.42" android:color="#8B5CF6" />
+                <item android:offset="1" android:color="#38BDF8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#00000000" android:strokeColor="#38BDF8" android:strokeWidth="4"
+        android:strokeLineCap="round" android:pathData="M106,88Q113,88 117,82T128,82 M106,100Q113,100 117,94T128,94" />
+</vector>

@@ -1,0 +1,62 @@
+name: Build Player TV Beta
+
+on:
+  push:
+    branches: [feat/player-tv]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: player-tv-beta-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    if: github.ref == 'refs/heads/feat/player-tv'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Validate server and prepare Android SDK
+        run: |
+          node --check app/src/main/assets/server.mjs
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          sudo apt-get update
+          sudo apt-get install -y patchelf binutils
+      - name: Fetch signed Termux runtime for ARM64 and ARMv7
+        run: bash scripts/fetch-runtime.sh universal
+      - name: Assemble and verify signed Player TV APK
+        run: |
+          set -euo pipefail
+          gradle --no-daemon :app:assembleDebug -PmuxAbi=universal
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/player-tv-apk-entries.txt"
+          for abi in arm64-v8a armeabi-v7a; do
+            for binary in libnode.so libffmpeg.so libffprobe.so; do
+              grep -Fx "lib/$abi/$binary" "$RUNNER_TEMP/player-tv-apk-entries.txt"
+            done
+          done
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$apk"
+          mkdir -p dist
+          cp "$apk" dist/MeuStreamMux-Player-TV-v2.0.0-tv-beta-universal.apk
+          cd dist
+          sha256sum *.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MeuStreamMux-Player-TV-v2.0.0-tv-beta
+          path: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+          if-no-files-found: error

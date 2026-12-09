@@ -8,11 +8,11 @@ android {
     namespace = "com.meustreammux.android"
     compileSdk = 34
     defaultConfig {
-        applicationId = "com.meustreammux.android"
+        applicationId = "com.meustreammux.android.player"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10403
-        versionName = "1.2.0"
+        versionCode = 20000
+        versionName = "2.0.0-tv-beta"
         ndk {
             abiFilters += "arm64-v8a"
             if (muxAbi == "universal") abiFilters += "armeabi-v7a"
@@ -51,4 +51,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+}
+
+dependencies {
+    val media3 = "1.4.1"
+    implementation("androidx.media3:media3-exoplayer:$media3")
+    implementation("androidx.media3:media3-exoplayer-hls:$media3")
+    implementation("androidx.media3:media3-ui:$media3")
+    implementation("androidx.media3:media3-datasource-okhttp:$media3")
 }
