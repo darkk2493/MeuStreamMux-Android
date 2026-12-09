@@ -50,7 +50,23 @@ jobs:
       - name: Assemble and verify signed Player TV APK
         run: |
           set -euo pipefail
-          gradle --no-daemon :app:assembleDebug -PmuxAbi=universal
+          init_script="$RUNNER_TEMP/maven-central-mirror.init.gradle"
+          cat > "$init_script" <<'GRADLE'
+          gradle.settingsEvaluated { settings ->
+              def mirror = settings.uri('https://maven-central.storage-download.googleapis.com/maven2/')
+              [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { repos ->
+                  if (!repos.any { it.hasProperty('url') && it.url == mirror }) {
+                      def central = repos.findByName('MavenRepo')
+                      def repo = repos.maven { url = mirror }
+                      if (central != null) {
+                          repos.remove(central)
+                          repos.add(central)
+                      }
+                  }
+              }
+          }
+          GRADLE
+          gradle --no-daemon --max-workers=2 --init-script "$init_script" :app:assembleDebug -PmuxAbi=universal
           apk=app/build/outputs/apk/debug/app-debug.apk
           unzip -Z1 "$apk" > "$RUNNER_TEMP/player-tv-apk-entries.txt"
           if grep -E '^lib/[^/]+/lib(node|ffmpeg|ffprobe)\.so$' "$RUNNER_TEMP/player-tv-apk-entries.txt"; then
