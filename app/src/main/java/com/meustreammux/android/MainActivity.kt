@@ -1,444 +1,255 @@
 package com.meustreammux.android
 
-import android.Manifest
 import android.app.Activity
-import android.content.*
-import android.content.pm.PackageManager
-import android.content.res.ColorStateList
+import android.content.Intent
 import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.StateListDrawable
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.Uri
-import android.os.*
-import android.provider.Settings
+import android.os.Bundle
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
-import android.view.WindowInsets
-import android.view.WindowManager
-import android.webkit.*
-import android.widget.*
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.media3.common.util.UnstableApi
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.Inet4Address
-import java.net.Proxy
-import java.net.URL
-import java.util.concurrent.Executors
 
+@UnstableApi
 class MainActivity : Activity() {
-    private val local = "http://127.0.0.1:7000"
-    private val main = Handler(Looper.getMainLooper())
-    private val io = Executors.newSingleThreadExecutor()
-    private var visible = false
-    private var checkingEngine = false
-    private var launchError: String? = null
-    private var configLoaded = false
-    private val appBackground = Color.rgb(9, 14, 23)
-    private val surface = Color.rgb(17, 27, 43)
-    private val border = Color.rgb(40, 57, 82)
-    private val textForegroundColor = Color.rgb(237, 244, 255)
-    private val muted = Color.rgb(164, 181, 203)
-    private val accent = Color.rgb(101, 221, 255)
-    private val mint = Color.rgb(137, 240, 185)
-    private lateinit var home: ScrollView
-    private lateinit var configuration: LinearLayout
-    private lateinit var closeConfig: Button
-    private lateinit var logToggle: Button
-    private lateinit var logPanel: LinearLayout
-    private var localLink: String? = null
-    private var lanLink: String? = null
-    private lateinit var status: TextView
-    private lateinit var toggle: Button
-    private lateinit var motor: TextView
-    private lateinit var network: TextView
-    private lateinit var copyHere: Button
-    private lateinit var copyLan: Button
-    private lateinit var config: Button
-    private lateinit var web: WebView
-    private lateinit var logs: TextView
-    private lateinit var logScroll: ScrollView
-
-    private val poll = object : Runnable {
-        override fun run() {
-            if (!visible || checkingEngine) return
-            checkingEngine = true
-            io.execute {
-                val health = if (MuxBackgroundService.enabled) checkEngine() else null
-                val connection = runCatching { localConnection() }.getOrDefault(Connection(false, null))
-                main.post {
-                    checkingEngine = false
-                    if (!visible || isDestroyed) return@post
-                    render(health, connection)
-                    main.removeCallbacks(this)
-                    main.postDelayed(this, if (MuxBackgroundService.enabled && health?.online != true) 250 else 1000)
-                }
-            }
-        }
-    }
+    private var web: WebView? = null
+    private val prefs by lazy { getSharedPreferences("player-tv", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
+        val remembered = prefs.getString("server", "").orEmpty()
+        val url = serverUrl(remembered)
+        if (url == null) showSetup(remembered) else showCatalog(url)
+    }
+
+    private fun serverUrl(raw: String): HttpUrl? {
+        val input = raw.trim()
+        val url = (if ("://" in input) input else "http://$input").toHttpUrlOrNull() ?: return null
+        if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.encodedPath !in setOf("/", "/app", "/app/") ||
+            url.query != null || url.fragment != null) return null
+        return url.newBuilder().encodedPath("/app").build()
+    }
+
+    private fun showSetup(value: String, error: String? = null) {
+        destroyWeb()
+        fullscreen(false)
+        val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(appBackground)
+            gravity = Gravity.CENTER
+            setPadding(32, 24, 32, 24)
+            setBackgroundColor(0xff050508.toInt())
         }
-        applyInsets(root)
-
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(20), dp(20), dp(24))
+        page.addView(ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            contentDescription = "MeuStreamMux Player"
+        }, LinearLayout.LayoutParams(96, 96))
+        page.addView(TextView(this).apply {
+            text = "Servidor MeuStreamMux"
+            textSize = 24f
+            setTextColor(Color.WHITE)
+        })
+        val address = EditText(this).apply {
+            hint = "http://192.168.0.15:7000"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine(true)
+            setText(value)
+            setSelectAllOnFocus(true)
         }
-        home = ScrollView(this).apply {
-            isFillViewport = true
-            addView(controls)
-        }
-        root.addView(home, LinearLayout.LayoutParams(-1, -1))
-
-        val heading = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val logo = ImageView(this).apply {
-            setImageResource(R.drawable.ic_launcher_foreground)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            background = rounded(surface, dp(18), border)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        heading.addView(logo, LinearLayout.LayoutParams(dp(76), dp(76)).apply { marginEnd = dp(14) })
-        val identity = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        identity.addView(label("MeuStreamMux", 26).apply { setTypeface(null, Typeface.BOLD) })
-        identity.addView(label("Dual-Stream 4K • Áudio PT-BR", 13, muted))
-        status = label("Parado", 12).apply {
-            setPadding(dp(10), dp(5), dp(10), dp(5))
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
-        identity.addView(status, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(5) })
-        heading.addView(identity, LinearLayout.LayoutParams(0, -2, 1f))
-        controls.addView(heading)
-        toggle = button(controls, "Ligar Servidor", primary = true) { toggleServer() }
-
-        val checklist = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(surface, dp(16), border)
-            setPadding(dp(16), dp(13), dp(16), dp(13))
-        }
-        checklist.addView(label("Prontidão", 16).apply { setTypeface(null, Typeface.BOLD) })
-        motor = label("", 14).also { checklist.addView(it) }
-        network = label("", 14).also { checklist.addView(it) }
-        checklist.addView(label("Na 1ª busca no Nuvio, aguarde ~20s e toque em atualizar (↻)", 13, muted))
-        controls.addView(checklist, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
-
-        copyHere = button(controls, "Copiar Link Local (127.0.0.1)") { copy(localLink) }
-        copyLan = button(controls, "Copiar Link de Rede (Wi-Fi)") { copy(lanLink) }
-        config = button(controls, "Abrir Painel de Configurações") { showConfiguration() }
-        button(controls, "Otimização de bateria (opcional)") { requestBatteryExemption() }
-
-        logToggle = button(controls, "Últimos Logs do Servidor  ▾") {
-            val expand = logPanel.visibility != View.VISIBLE
-            logPanel.visibility = if (expand) View.VISIBLE else View.GONE
-            logToggle.text = if (expand) "Últimos Logs do Servidor  ▴" else "Últimos Logs do Servidor  ▾"
-            if (expand) logScroll.post { logScroll.scrollTo(0, (logs.height - logScroll.height).coerceAtLeast(0)) }
-        }
-        logPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(surface, dp(14), border)
-            setPadding(dp(10), 0, dp(10), dp(10))
-            visibility = View.GONE
-        }
-        button(logPanel, "Copiar Logs") { copyLogs() }
-        logs = label("", 12).apply {
-            typeface = Typeface.MONOSPACE
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-        }
-        logScroll = ScrollView(this).apply {
-            setBackgroundColor(appBackground)
-            isFillViewport = true
-            isFocusable = true
-            isNestedScrollingEnabled = true
-            addView(logs)
-        }
-        logPanel.addView(logScroll, LinearLayout.LayoutParams(-1, dp(180)))
-        controls.addView(logPanel)
-
-        configuration = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-        }
-        val configBar = LinearLayout(this).apply {
-            setBackgroundColor(surface)
-            setPadding(dp(12), dp(4), dp(12), dp(8))
-        }
-        closeConfig = button(configBar, "✕ Fechar Configurações") { hideConfiguration() }
-        configuration.addView(configBar)
-        web = WebView(this).apply {
-            setBackgroundColor(appBackground)
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    val uri = request.url
-                    return uri.scheme != "http" || uri.host != "127.0.0.1" || uri.port != 7000
+        page.addView(address, LinearLayout.LayoutParams(-1, -2))
+        val open = Button(this).apply {
+            text = "Abrir vitrine"
+            setOnClickListener {
+                val url = serverUrl(address.text.toString())
+                if (url == null) address.error = "Informe um endereço HTTP ou HTTPS do servidor."
+                else {
+                    prefs.edit().putString("server", url.toString()).apply()
+                    showCatalog(url)
                 }
             }
         }
-        configuration.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(configuration, LinearLayout.LayoutParams(-1, -1))
-        setContentView(root)
-        root.requestApplyInsets()
-        render(null)
-        toggle.requestFocus()
+        page.addView(open)
+        if (error != null) page.addView(TextView(this).apply {
+            text = error
+            setTextColor(0xffc4b5fd.toInt())
+        })
+        setContentView(page)
+        if (value.isBlank()) address.requestFocus() else open.requestFocus()
+    }
+
+    @Suppress("SetJavaScriptEnabled")
+    private fun showCatalog(url: HttpUrl) {
+        destroyWeb()
+        fullscreen(true)
+        val origin = url.newBuilder().encodedPath("/").build().toString().removeSuffix("/")
+        val view = WebView(this)
+        web = view
+        view.setBackgroundColor(0xff050508.toInt())
+        view.isFocusableInTouchMode = true
+        view.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            javaScriptCanOpenWindowsAutomatically = false
+        }
+        val bridgeAvailable = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+        if (bridgeAvailable) {
+            val bridge = PlaybackBridge()
+            WebViewCompat.addWebMessageListener(view, "MuxPlayback", setOf(origin)) { sender, message, _, mainFrame, _ ->
+                if (mainFrame && web === sender && isCatalog(sender.url, url)) {
+                    message.data?.let(bridge::play)
+                }
+            }
+        }
+        view.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return false
+                val target = request.url
+                if (target.scheme == "meustreammux" && isCatalog(view.url, url)) {
+                    startActivity(Intent(this@MainActivity, PlayerActivity::class.java).setData(target))
+                    return true
+                }
+                return !isCatalog(target.toString(), url)
+            }
+
+            override fun onPageFinished(view: WebView, address: String) {
+                if (web !== view || !isCatalog(address, url)) return
+                view.evaluateJavascript(TV_FOCUS_SCRIPT, null)
+                if (bridgeAvailable) {
+                    view.evaluateJavascript(
+                        "window.MeuStreamMux = {play: value => MuxPlayback.postMessage(typeof value === 'string' ? value : JSON.stringify(value))};",
+                        null
+                    )
+                }
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (request.isForMainFrame && web === view) {
+                    showSetup(origin, "A vitrine /app respondeu HTTP ${response.statusCode}. Confira a versão e o endereço do servidor.")
+                }
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame && web === view) {
+                    showSetup(origin, "Não foi possível abrir a vitrine. Confira o servidor e a conexão Wi-Fi.")
+                }
+            }
+        }
+        setContentView(view)
+        view.requestFocus()
+        view.loadUrl(url.toString())
     }
 
     @Suppress("DEPRECATION")
-    private fun applyInsets(root: View) {
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        window.statusBarColor = Color.TRANSPARENT
-        window.navigationBarColor = Color.TRANSPARENT
-        if (Build.VERSION.SDK_INT >= 30) {
-            window.setDecorFitsSystemWindows(false)
-        } else {
-            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-        }
-        root.setOnApplyWindowInsetsListener { view, insets ->
-            if (Build.VERSION.SDK_INT >= 30) {
-                val safe = insets.getInsets(WindowInsets.Type.systemBars() or
-                    WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
-                WindowInsets.CONSUMED
-            } else {
-                view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
-                insets.consumeSystemWindowInsets()
+    private fun fullscreen(enabled: Boolean) {
+        window.decorView.systemUiVisibility = if (enabled) {
+            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        } else 0
+    }
+
+    private fun isCatalog(address: String?, server: HttpUrl): Boolean {
+        val target = address?.toHttpUrlOrNull() ?: return false
+        return target.scheme == server.scheme && target.host == server.host && target.port == server.port &&
+            target.encodedPath in setOf("/app", "/app/")
+    }
+
+    private inner class PlaybackBridge {
+        @JavascriptInterface
+        fun play(jsonPayload: String) {
+            if (jsonPayload.length > 65_536) return
+            val data = runCatching { JSONObject(jsonPayload) }.getOrNull() ?: return
+            val video = data.optString("videoUrl").toHttpUrlOrNull() ?: return
+            if (video.username.isNotEmpty() || video.password.isNotEmpty()) return
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    startActivity(Intent(this@MainActivity, PlayerActivity::class.java)
+                        .putExtra(PlayerActivity.EXTRA_PLAYBACK, jsonPayload))
+                }
             }
         }
     }
 
-    private fun showConfiguration() {
-        home.visibility = View.GONE
-        configuration.visibility = View.VISIBLE
-        if (!configLoaded) {
-            web.loadUrl("$local/configure")
-            configLoaded = true
-        }
-        closeConfig.requestFocus()
-    }
-
-    private fun hideConfiguration() {
-        configuration.visibility = View.GONE
-        home.visibility = View.VISIBLE
-        if (config.isEnabled) config.requestFocus() else toggle.requestFocus()
-    }
-
-    @Suppress("DEPRECATION")
+    @Deprecated("Android TV back navigation")
     override fun onBackPressed() {
-        if (configuration.visibility == View.VISIBLE) hideConfiguration() else super.onBackPressed()
+        if (web == null) super.onBackPressed()
+        else showSetup(prefs.getString("server", "").orEmpty())
     }
 
-    private fun toggleServer() {
-        val intent = Intent(this, MuxBackgroundService::class.java)
-        if (MuxBackgroundService.enabled) {
-            stopService(intent)
-        } else {
-            launchError = null
-            try {
-                startForegroundService(intent)
-            } catch (error: RuntimeException) {
-                launchError = MuxBackgroundService.safeLog(error.message ?: error.javaClass.simpleName)
-                render(null)
-                return
-            }
-            if (Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
-                !getPreferences(MODE_PRIVATE).getBoolean("notification-asked", false)) {
-                getPreferences(MODE_PRIVATE).edit().putBoolean("notification-asked", true).apply()
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 12)
-            }
-        }
-        main.removeCallbacks(poll)
-        main.post(poll)
+    private fun destroyWeb() {
+        val old = web ?: return
+        web = null
+        old.stopLoading()
+        (old.parent as? android.view.ViewGroup)?.removeView(old)
+        old.destroy()
     }
 
-    private fun readServerJson(path: String): JSONObject {
-        val c = URL("$local$path").openConnection(Proxy.NO_PROXY) as HttpURLConnection
-        try {
-            c.connectTimeout = 800
-            c.readTimeout = 1000
-            val status = c.responseCode
-            check(status == 200) { "$path respondeu HTTP $status." }
-            return JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-        } finally { c.disconnect() }
+    override fun onDestroy() {
+        destroyWeb()
+        super.onDestroy()
     }
 
-    private data class EngineHealth(val online: Boolean, val links: JSONObject? = null, val detail: String? = null)
-
-    private fun checkEngine(): EngineHealth {
-        try {
-            check(readServerJson("/manifest.json").optString("id") == "local.meustreammux") {
-                "A porta 7000 respondeu com outro aplicativo."
-            }
-        } catch (error: Exception) {
-            return EngineHealth(false, detail = MuxBackgroundService.safeLog(error.message ?: error.javaClass.simpleName))
-        }
-        return try {
-            val data = readServerJson("/api/config")
-            EngineHealth(true, data.optJSONObject("links"),
-                if (data.optBoolean("ready")) null else "FFmpeg ou FFprobe indisponivel. Confira os logs.")
-        } catch (error: Exception) {
-            EngineHealth(true, detail = MuxBackgroundService.safeLog(error.message ?: error.javaClass.simpleName))
-        }
+    private companion object {
+        val TV_FOCUS_SCRIPT = """
+            (() => {
+              if (window.muxTvFocus) return;
+              window.muxTvFocus = true;
+              const style = document.createElement('style');
+              style.textContent = ':focus-visible{outline:3px solid #38bdf8!important;outline-offset:4px}';
+              document.head.append(style);
+              const selector = 'a[href],button,input,select,textarea,[role=button],[tabindex]';
+              document.addEventListener('keydown', event => {
+                const directions = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+                const direction = directions[event.key];
+                const current = document.activeElement;
+                if (!direction || event.defaultPrevented || current?.matches('input,select,textarea,[contenteditable=true]')) return;
+                document.querySelectorAll('[role=button]:not([tabindex])').forEach(item => { item.tabIndex = 0; });
+                const items = [...document.querySelectorAll(selector)].filter(item =>
+                  !item.disabled && item.tabIndex >= 0 && item.getClientRects().length && getComputedStyle(item).visibility === 'visible');
+                if (!items.length) return;
+                if (!items.includes(current)) {
+                  items[0].focus();
+                  event.preventDefault();
+                  return;
+                }
+                const rect = current.getBoundingClientRect();
+                const center = box => [box.left + box.width / 2, box.top + box.height / 2];
+                const [x,y] = center(rect);
+                const [dx,dy] = direction;
+                let next, best = Infinity;
+                for (const item of items) {
+                  if (item === current) continue;
+                  const [cx,cy] = center(item.getBoundingClientRect());
+                  const ahead = (cx-x)*dx + (cy-y)*dy;
+                  if (ahead <= 1) continue;
+                  const cross = Math.abs((cx-x)*dy + (cy-y)*dx);
+                  const score = ahead + 3*cross;
+                  if (score < best) { best = score; next = item; }
+                }
+                if (next) {
+                  next.focus({preventScroll:true});
+                  next.scrollIntoView({block:'nearest',inline:'nearest'});
+                  event.preventDefault();
+                }
+              });
+            })();
+        """.trimIndent()
     }
-
-    private data class Connection(val wifi: Boolean, val ipv4: String?)
-
-    private fun localConnection(): Connection {
-        val manager = getSystemService(ConnectivityManager::class.java) ?: return Connection(false, null)
-        var wifi = false
-        var wifiIp: String? = null
-        var ethernetIp: String? = null
-        for (network in manager.allNetworks) {
-            val caps = manager.getNetworkCapabilities(network) ?: continue
-            val isWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-            if (!isWifi && !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) continue
-            wifi = wifi || isWifi
-            val ip = manager.getLinkProperties(network)?.linkAddresses?.asSequence()
-                ?.map { it.address }?.filterIsInstance<Inet4Address>()
-                ?.firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }?.hostAddress
-            if (isWifi && wifiIp == null) wifiIp = ip
-            if (!isWifi && ethernetIp == null) ethernetIp = ip
-        }
-        return Connection(wifi, wifiIp ?: ethernetIp)
-    }
-
-    private fun render(health: EngineHealth?, connection: Connection = Connection(false, null)) {
-        val text = MuxBackgroundService.lastLogs().ifBlank { "Nenhum registro nesta sessão." }
-        if (logs.text.toString() != text) {
-            val follow = !logScroll.canScrollVertically(1)
-            logs.text = text
-            if (follow) logScroll.post {
-                logScroll.scrollTo(0, (logs.height - logScroll.height).coerceAtLeast(0))
-            }
-        }
-        val running = MuxBackgroundService.enabled
-        val online = running && health?.online == true
-        localLink = if (online) health?.links?.optString("local")?.takeIf { it.isNotEmpty() }
-            ?: "$local/manifest.json" else null
-        val configuredLan = if (online) health?.links?.optString("lan")?.takeIf { value ->
-            val host = Uri.parse(value).host.orEmpty()
-            host.isNotEmpty() && host != "localhost" && !host.startsWith("127.")
-        } else null
-        val localPath = localLink?.let { Uri.parse(it).encodedPath }
-        lanLink = configuredLan ?: connection.ipv4?.takeIf { localPath != null }?.let { "http://$it:7000$localPath" }
-        val detail = launchError ?: health?.detail
-        val badge = when {
-            online -> "Servidor Ativo • Porta 7000"
-            running -> "Iniciando • Porta 7000"
-            else -> "Parado"
-        }
-        if (status.text.toString() != badge || status.background == null) {
-            status.text = badge
-            status.setTextColor(if (online) mint else muted)
-            status.background = rounded(if (online) Color.rgb(15, 48, 41) else surface, dp(20), if (online) mint else border)
-        }
-        motor.text = when {
-            online -> "● Motor & Porta 7000 · Ativo"
-            running -> "◌ Motor & Porta 7000 · ${MuxBackgroundService.message}"
-            MuxBackgroundService.message == "Servidor desligado" -> "○ Motor & Porta 7000 · Parado"
-            else -> "○ Motor & Porta 7000 · Parado · ${MuxBackgroundService.message}"
-        }
-        if (detail != null) motor.append(" | $detail")
-        motor.setTextColor(if (online && detail == null) mint else muted)
-        val ip = connection.ipv4
-        network.text = when {
-            connection.wifi -> "● Wi-Fi conectado · IP local: ${ip ?: "indisponível"}"
-            ip != null -> "● Ethernet · IP local: $ip"
-            else -> "○ Wi-Fi desconectado · IP local indisponível"
-        }
-        network.setTextColor(if (ip != null) mint else muted)
-        toggle.text = if (running) "Desligar Servidor" else "Ligar Servidor"
-        copyHere.isEnabled = online
-        copyLan.isEnabled = lanLink != null
-        config.isEnabled = online
-        if (!running && configLoaded) {
-            if (configuration.visibility == View.VISIBLE) hideConfiguration()
-            web.stopLoading()
-            configLoaded = false
-        }
-    }
-
-
-    private fun requestBatteryExemption() {
-        val power = getSystemService(PowerManager::class.java)
-        if (power.isIgnoringBatteryOptimizations(packageName)) {
-            Toast.makeText(this, "O app já está dispensado da otimização.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
-        try {
-            startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-            try {
-                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-            } catch (_: ActivityNotFoundException) {
-                Toast.makeText(this, "Este aparelho não disponibiliza essa opção.", Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    private fun copyLogs() {
-        val value = MuxBackgroundService.lastLogs()
-        if (value.isBlank()) {
-            Toast.makeText(this, "Nenhum log para copiar", Toast.LENGTH_SHORT).show()
-            return
-        }
-        getSystemService(ClipboardManager::class.java)
-            .setPrimaryClip(ClipData.newPlainText("Logs MeuStreamMux", value))
-        Toast.makeText(this, "Logs copiados", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun copy(value: String?) {
-        if (value == null) return
-        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Manifesto MeuStreamMux", value))
-        Toast.makeText(this, "Link copiado", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun label(value: String, size: Int, color: Int = textForegroundColor) = TextView(this).apply {
-        text = value
-        textSize = size.toFloat()
-        setPadding(0, dp(3), 0, dp(3))
-        setTextColor(color)
-    }
-
-    private fun rounded(color: Int, radius: Int, stroke: Int) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = radius.toFloat()
-        setStroke(dp(1), stroke)
-    }
-
-    private fun button(parent: LinearLayout, value: String, primary: Boolean = false, action: () -> Unit) = Button(this).apply {
-        text = value
-        isAllCaps = false
-        minHeight = dp(if (primary) 54 else 46)
-        setPadding(dp(14), dp(10), dp(14), dp(10))
-        val fill = if (primary) Color.rgb(25, 89, 205) else surface
-        background = StateListDrawable().apply {
-            addState(intArrayOf(-android.R.attr.state_enabled), rounded(appBackground, dp(12), border))
-            addState(intArrayOf(android.R.attr.state_pressed), rounded(Color.rgb(24, 65, 113), dp(12), accent))
-            addState(intArrayOf(android.R.attr.state_focused), rounded(fill, dp(12), accent))
-            addState(intArrayOf(), rounded(fill, dp(12), border))
-        }
-        setTextColor(ColorStateList(
-            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(muted, textForegroundColor)
-        ))
-        setOnClickListener { action() }
-        parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-    }
-
-    private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
-
-    override fun onStart() { super.onStart(); visible = true; main.post(poll) }
-    override fun onStop() { visible = false; main.removeCallbacks(poll); super.onStop() }
-    override fun onDestroy() { web.destroy(); io.shutdownNow(); super.onDestroy() }
 }

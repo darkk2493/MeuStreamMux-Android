@@ -66,8 +66,9 @@ class PlayerActivity : Activity() {
         val mime: String? = null
     )
 
-    private val client = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS).followRedirects(true).followSslRedirects(true).build()
+    private val client = OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(true).followSslRedirects(true).build()
     private val resolver = client.newBuilder().followRedirects(false).callTimeout(18, TimeUnit.SECONDS).build()
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var player: ExoPlayer
@@ -239,7 +240,13 @@ class PlayerActivity : Activity() {
         controlsOverlay.visibility = View.GONE
         setContentView(root)
         syncControls.visibility = View.GONE
-        if (intent.data == null) {
+        val payload = intent.getStringExtra(EXTRA_PLAYBACK)
+        val direct = payload?.takeIf { it.length <= 65_536 }?.let {
+            runCatching { directMedia(JSONObject(it), 0L) }.getOrNull()
+        }
+        if (direct != null) {
+            start(direct)
+        } else if (intent.data == null) {
             AlertDialog.Builder(this).setTitle("MeuStreamMux Player")
                 .setMessage("Abra um vídeo no Nuvio e selecione MeuStreamMux Player. Para fontes MeuStreamMux, use o endereço do servidor na rede local.")
                 .setPositiveButton("Fechar") { _, _ -> finish() }
@@ -438,7 +445,7 @@ class PlayerActivity : Activity() {
 
     private fun source(uri: Uri, headers: Map<String, String>, mime: String?): MediaSource {
         val network = OkHttpDataSource.Factory(client)
-            .setUserAgent("Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
+            .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
             .setDefaultRequestProperties(headers)
         val item = MediaItem.Builder().setUri(uri)
         val path = uri.path.orEmpty()
@@ -513,8 +520,9 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private companion object {
-        val STREAM_PATH = Regex("^/(?:[^/]+/){0,2}stream/(movie|series)/[^/]+\\.json$")
-        val CARD_PATH = Regex("^/hls/([\\w.-]{1,395})(?:/at/(\\d+(?:\\.\\d+)?))?/index\\.m3u8$")
+    companion object {
+        const val EXTRA_PLAYBACK = "com.meustreammux.android.PLAYBACK"
+        private val STREAM_PATH = Regex("^/(?:[^/]+/){0,2}stream/(movie|series)/[^/]+\\.json$")
+        private val CARD_PATH = Regex("^/hls/([\\w.-]{1,395})(?:/at/(\\d+(?:\\.\\d+)?))?/index\\.m3u8$")
     }
 }

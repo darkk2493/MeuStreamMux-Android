@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Os IPs da LAN são dinâmicos. O Android não permite CIDR em domain-config. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
