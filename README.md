@@ -1,92 +1,77 @@
-<p align="center"><img src="./logo.svg" alt="Logo do MeuStreamMux" width="96"></p>
+<p align="center"><img src="./logo.svg" alt="MeuStreamMux logo" width="96"></p>
 
-<h1 align="center">MeuStreamMux Android</h1>
+<h1 align="center">MeuStreamMux</h1>
 
-<p align="center">Servidor local de vídeo e áudio PT-BR para o Nuvio.<br>Aplicativo oficial criado e mantido por <a href="https://github.com/darkk2493">VitalDev (@darkk2493)</a>.</p>
+<p align="center">Local Real-Time Media Remuxing &amp; Voice Activity Detection (VAD) Audio Synchronization Engine for Android TV, Fire TV &amp; Android</p>
 
 <p align="center">
-  <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-34a853?style=flat-square">
-  <img alt="ARM64 e ARMv7 de 32 bits no APK universal" src="https://img.shields.io/badge/Universal-ARM64%20%2B%20ARMv7%20(32--bit)-2563eb?style=flat-square">
-  <img alt="Android TV e Fire TV" src="https://img.shields.io/badge/TV-Android%20TV%20%7C%20Fire%20TV-ea580c?style=flat-square">
-  <img alt="Node.js e FFmpeg embutidos" src="https://img.shields.io/badge/Motor-Node.js%20%2B%20FFmpeg-15803d?style=flat-square">
-  <img alt="4K HDR10 e Dolby Vision híbrido" src="https://img.shields.io/badge/4K-HDR10%20%7C%20DV%20h%C3%ADbrido-7c3aed?style=flat-square">
-  <img alt="Remux direto, sem recodificar o vídeo" src="https://img.shields.io/badge/Remux%20direto-Zero%20CPU%20de%20recodifica%C3%A7%C3%A3o%20de%20v%C3%ADdeo-0891b2?style=flat-square">
+  <img alt="Node.js runtime" src="https://img.shields.io/badge/Node.js-Runtime-339933?style=flat-square&amp;logo=nodedotjs&amp;logoColor=white">
+  <img alt="FFmpeg media processing" src="https://img.shields.io/badge/FFmpeg-Media%20processing-007808?style=flat-square&amp;logo=ffmpeg&amp;logoColor=white">
+  <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-16874E?style=flat-square&amp;logo=android&amp;logoColor=white">
+  <img alt="License not stated" src="https://img.shields.io/badge/License-Not%20stated-6B7280?style=flat-square">
 </p>
 
-O MeuStreamMux combina vídeo 4K HDR ou 1080p com uma dublagem PT-BR compatível e entrega o resultado em HLS ao Nuvio. O motor roda no próprio aparelho Android e também pode servir outros dispositivos na rede local. A qualidade final depende da fonte, do player e dos codecs que o aparelho consegue decodificar.
+<p align="center"><a href="#technical-overview">English</a> · <a href="#visão-geral-técnica">Português (Brasil)</a> · <a href="https://github.com/darkk2493/MeuStreamMux-Android/releases">GitHub Releases</a></p>
 
-## Instalação rápida · v1.2.0
+## Technical overview
 
-> [!TIP]
-> **Fire TV, Google TV e TV Box • Downloader (AFTVnews)**
-> Código Downloader: **`5098651`**
-> Ou acesse diretamente a página de [Releases do MeuStreamMux-Android](https://github.com/darkk2493/MeuStreamMux-Android/releases/tag/v1.2.0) para baixar o APK oficial da **v1.2.0**.
+MeuStreamMux runs a local **Node.js** media service on the Android device. The bundled **FFprobe** inspects the inputs and **FFmpeg** analyzes audio samples and produces HLS playlists and segments on demand. A player can connect on the same device or over the local network.
 
-**Na TV ou TV Box**
+| Feature | How it works |
+| --- | --- |
+| **External audio synchronization** | The engine filters audio samples from both tracks to **300–3,000 Hz**. Adaptive voice activity detection (VAD) identifies speech and silence, downweights windows with little usable speech, and compares speech patterns across several points to estimate the audio offset. |
+| **Incompatible cut detection** | If windows produce conflicting offsets, the engine can flag the pair as incompatible and withhold automatic alignment. |
+| **On-demand HLS remuxing** | Direct remuxing packages the selected tracks into HLS. FFmpeg copies the compressed video stream with `-c:v copy` and processes the audio as needed. |
+| **Keyframe seek and resume** | The direct remux path places `-ss` before the FFmpeg input and uses a video keyframe as the restart point. When the total duration is available, the server provides it to compatible players through `X-Stream-Duration-Ms` and `#EXT-X-TOTAL-DURATION`. |
+| **Extended pause** | A **15-minute inactivity window** keeps the HLS session available during a pause. |
+| **LAN configuration** | The responsive `/configure` panel is available from a browser on the same network at `http://<DEVICE_IP>:7000/configure` by default. |
 
-1. Instale **Downloader by AFTVnews** pela loja do aparelho, se disponível.
-2. No Downloader, abra o link do APK oficial da v1.2.0. Use o APK **universal** se tiver dúvida sobre a arquitetura ou se o aparelho rodar Android de 32 bits. A opção **ARM64** serve para sistemas Android de 64 bits.
-3. Quando o Android pedir autorização para instalar o APK, permita a instalação por essa fonte e conclua. Abra **MeuStreamMux** na tela de aplicativos.
+## Quick installation
 
-**No celular Android**
+1. On Fire TV or Android TV, open **Downloader by AFTVnews**, enter **`5098651`**, and install the APK. You can also open the [Downloader shortcut](https://aftv.news/5098651).
+2. To install from a browser, download the APK from [GitHub Releases](https://github.com/darkk2493/MeuStreamMux-Android/releases). Choose the **universal** build if you are unsure whether the device uses ARM64 or ARMv7. When prompted, allow the app that opened the APK to install it.
+3. Open **MeuStreamMux**, select **Ligar Servidor**, and open **Painel de Configurações**. To connect a player, copy the local manifest link for playback on the same device or the network link for playback on another device on the same LAN.
 
-1. Baixe o APK oficial da v1.2.0 na página de Releases. Escolha **universal** se tiver dúvida.
-2. Abra o arquivo baixado, autorize a instalação pelo navegador ou gerenciador de arquivos quando solicitado e conclua.
-3. Abra o app, toque em **Ligar Servidor** e, quando a porta 7000 estiver ativa, abra o **Painel de Configurações**. Permita notificações se quiser acompanhar o serviço e poder pará-lo pela notificação.
+## Ecosystem and community forks
 
-Para manter os links salvos ao atualizar, escolha o mesmo canal da instalação anterior, oficial ou preview. A atualização exige o mesmo ID de pacote e a mesma assinatura.
+| Project | Role |
+| --- | --- |
+| [NuvioMux-TV](https://github.com/darkk2493/NuvioMux-TV) | Playback client for Android TV and Fire TV. |
+| [MeuStreamMux-Windows](https://github.com/darkk2493/MeuStreamMux-Windows) | Desktop edition of the media engine for Windows. |
+| [raphaelfuchter/MeuStreamMux-Docker](https://github.com/raphaelfuchter/MeuStreamMux-Docker) | Community-maintained Docker/Linux fork. |
 
-## Como funciona por dentro
+## Visão geral técnica
 
-```mermaid
-flowchart LR
-    A["Vídeo 4K HDR ou 1080p + áudio PT-BR / ES-LAT / EN"] --> B["Sondagem FFprobe · cache de 24 h"]
-    B --> C["Sincronização e travamento de PTS"]
-    C --> D["Remux direto HLS · vídeo sem recodificação"]
-    D --> E["Nuvio no celular ou Smart TV · Wi-Fi / LAN"]
+O MeuStreamMux executa um serviço de mídia em **Node.js** no próprio dispositivo Android. O **FFprobe** identifica as faixas e suas durações, e o **FFmpeg** analisa amostras de áudio e gera playlists e segmentos HLS sob demanda. O player pode se conectar no mesmo aparelho ou pela rede local.
+
+| Recurso | Como funciona |
+| --- | --- |
+| **Sincronização de áudio externo** | O motor filtra amostras das duas faixas entre **300 e 3.000 Hz**. A detecção adaptativa de atividade vocal (VAD) distingue fala de silêncio, reduz o peso de trechos com pouca fala útil e compara vários pontos para estimar o deslocamento do áudio. |
+| **Proteção contra cortes incompatíveis** | Quando trechos apontam deslocamentos conflitantes, o motor pode sinalizar a incompatibilidade e deixar de aplicar o ajuste automático. |
+| **Remux HLS sob demanda** | O FFmpeg empacota as faixas selecionadas em HLS, copia o vídeo comprimido com `-c:v copy`, sem recodificá-lo, e processa o áudio quando necessário. |
+| **Retomada por quadro-chave** | No remux direto, o FFmpeg recebe `-ss` antes da entrada e usa um quadro-chave como ponto de retomada. Quando disponível, a duração total é enviada aos players compatíveis em `X-Stream-Duration-Ms` e `#EXT-X-TOTAL-DURATION`. |
+| **Pausa estendida** | A sessão HLS permanece disponível durante uma janela de **15 minutos de inatividade**. |
+| **Painel na rede local** | A interface responsiva fica em `http://<IP_DO_APARELHO>:7000/configure` por padrão e pode ser aberta pelo navegador de outro aparelho na mesma rede. |
+
+## Instalação rápida
+
+1. Na Fire TV ou Android TV, abra o **Downloader by AFTVnews**, digite **`5098651`** e instale o APK. Você também pode abrir o [atalho do Downloader](https://aftv.news/5098651).
+2. Pelo navegador, baixe o APK em [GitHub Releases](https://github.com/darkk2493/MeuStreamMux-Android/releases). Escolha a versão **universal** se tiver dúvida entre ARM64 e ARMv7. Se o Android solicitar, autorize a instalação pelo aplicativo que abriu o APK.
+3. Abra o **MeuStreamMux**, toque em **Ligar Servidor** e acesse o **Painel de Configurações**. Para conectar o player, copie o link local do manifesto se estiver no mesmo aparelho ou o link de rede se estiver em outro dispositivo da mesma rede.
+
+## Build
+
+O workflow [Build Android APK](./.github/workflows/build-apk.yml) gera APKs `universal` (ARM64 e ARMv7) ou `arm64-v8a`. Use **Actions → Build Android APK → Run workflow**. O canal padrão `preview` usa o pacote `com.meustreammux.android.preview`. O canal `release` usa o pacote `com.meustreammux.android` e exige a assinatura do mantenedor. Para atualizar uma instalação existente, mantenha o mesmo ID de pacote e a mesma assinatura.
+
+Para compilar localmente no Linux, use JDK 17, Android SDK 34, Gradle 8.7, APT, GnuPG, Python 3.10+, binutils e patchelf. Para gerar um APK de teste universal, execute:
+
+```bash
+bash scripts/fetch-runtime.sh universal
+gradle :app:assembleDebug -PmuxAbi=universal
 ```
 
-O FFprobe verifica as faixas e a duração. A auto-sincronia reaproveita ajustes validados e pode comparar cinco trechos de áudio quando necessário. O remux direto evita recodificar o vídeo. A sondagem, o processamento de áudio e a geração de HLS ainda usam CPU.
+## Licença e créditos
 
-## Recursos principais
+A licença do projeto não está declarada nesta cópia do repositório. Os avisos de licença das dependências empacotadas são incluídos no APK.
 
-- **Seletor de Idioma Preferido.** Escolha **Português (PT-BR)**, **Español Latino (ES-LAT)**, **Inglês (EN)** ou **Todos os idiomas**. PT-BR é o padrão. Os modos exclusivos entregam uma faixa. **Todos os idiomas** oferece o áudio pareado e as demais faixas disponíveis no vídeo original em rendições HLS separadas.
-
-## Dois modos de uso
-
-| Modo | Como conectar o Nuvio |
-|---|---|
-| **Servidor e Nuvio no mesmo aparelho** | Ligue o servidor e toque em **Copiar Link Local (127.0.0.1)**. No Nuvio do mesmo aparelho, abra **Configurações → Addons** e adicione o manifesto pela URL. |
-| **Celular Android como servidor para a TV** | Ligue o servidor no celular e toque em **Copiar Link de Rede (Wi-Fi)**. Adicione esse link no Nuvio da TV. Os dois aparelhos devem estar na mesma rede e o servidor deve continuar ativo no celular. |
-
-O serviço roda em primeiro plano com notificação persistente. Use **Desligar Servidor** no app ou **Parar Servidor** na notificação. O ajuste de bateria é opcional, e o comportamento em segundo plano depende do aparelho.
-
-## Configuração prática das fontes
-
-1. **Prepare os addons de vídeo.** Deixe todas as qualidades disponíveis no addon e ative **Somente em cache** e **Desduplicar**, quando houver essas opções. O MeuStreamMux seleciona vídeo elegível em **4K ou 1080p**.
-2. **Cadastre vídeo e áudio.** Em **Fontes e Pareamento**, cole os links `manifest.json`. Inclua uma fonte com áudio PT-BR. Use **Testar fontes ativas** para verificar as respostas. Mantenha os links privados, pois podem conter credenciais.
-3. **Ajuste a reprodução.** Em **Qualidade e Áudio**, mantenha **Forçar Remux Direto** ligado para reduzir a carga no aparelho. Escolha o idioma exclusivo desejado ou **Todos os idiomas** para listar também áudio original e legendas compatíveis, quando disponíveis.
-4. **Salve e teste.** Clique em **Salvar Configurações**, adicione o manifesto no Nuvio e abra um título. A resposta inicial tem prazo de 15 segundos. Se a busca continuar em segundo plano, atualize a lista após o aviso de conclusão.
-
-**Séries antigas:** mantenha opções 1080p e mais de uma fonte PT-BR. Vinhetas, recapitulações e edições diferentes podem afetar a sincronia. Se houver marca de diferença de duração ou atraso na fala, experimente outro par antes de aplicar um ajuste manual.
-
-**TV Box com pouca memória:** comece com uma reprodução de cada vez e um perfil 1080p se a rede ou o aparelho engasgar em 4K. Prefira remux direto para reduzir a carga. O modo VOD sob demanda, disponível com remux direto desativado e duração conhecida, permite uma barra de progresso mais completa e pode exigir recodificação de vídeo. O motor protege uma reserva de espaço interno e limpa sessões inativas.
-
-## Build pelo GitHub Actions
-
-Use **Actions → Build Android APK → Run workflow**. O APK universal inclui arm64-v8a e armeabi-v7a por padrão. Selecione `arm64-v8a` para um APK menor.
-
-| Opção | Assinatura e pacote | Artefato universal |
-|---|---|---|
-| `preview` (padrão) | Keystore de teste versionada, pacote `com.meustreammux.android.preview`. Funciona em forks sem secrets. | `MeuStreamMux-v1.2.0-universal-preview.apk` |
-| `release` | Keystore privada do mantenedor, pacote `com.meustreammux.android`. | `MeuStreamMux-v1.2.0-universal.apk` |
-
-A chave do preview é pública e serve a instalações de teste. Preserve o arquivo `app/signing/preview.p12` para atualizar previas existentes. O workflow verifica a assinatura e a impressão digital desse certificado. Um release oficial requer os secrets `MUX_RELEASE_KEYSTORE_BASE64`, `MUX_RELEASE_STORE_PASSWORD`, `MUX_RELEASE_KEY_ALIAS` e `MUX_RELEASE_KEY_PASSWORD`. Use a mesma chave em todos os releases e mantenha o `versionCode` crescente. A v1.2.0 usa 10403 para atualizar a v1.1.0 (10402). O workflow verifica o certificado e gera o SHA-256 do APK.
-
-Para atualizar uma instalação já existente sem perder os links, o APK precisa ter o mesmo ID de pacote e a mesma assinatura da instalação anterior. Builds antigos feitos com a chave de debug temporária do GitHub só aceitam atualização por cima se essa chave original estiver disponível. O preview tem ID diferente e pode coexistir, mas começa com sua própria configuração.
-
-O workflow baixa os pacotes do Termux Main com verificação do índice APT e empacota as dependências ELF. Os avisos encontrados nos pacotes são incluídos no APK. Para build local no Linux, use JDK 17, SDK 34, Gradle 8.7, APT, GnuPG, Python 3.10+, binutils e patchelf. Rode `bash scripts/fetch-runtime.sh arm64-v8a` e `gradle :app:assembleDebug -PmuxAbi=arm64-v8a`. Para universal, passe `universal` ao script e `-PmuxAbi=universal` ao Gradle.
-
-## Créditos
-
-Criado e mantido por [**VitalDev (@darkk2493)**](https://github.com/darkk2493). Veja também o [MeuStreamMux para Windows](https://github.com/darkk2493/MeuStreamMux-Windows) e o fork comunitário [MeuStreamMux-Docker](https://github.com/raphaelfuchter/MeuStreamMux-Docker), de raphaelfuchter (RF177).
+Criado e mantido por [VitalDev (@darkk2493)](https://github.com/darkk2493).
