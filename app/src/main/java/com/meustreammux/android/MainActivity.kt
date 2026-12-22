@@ -28,13 +28,13 @@ import java.net.URL
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
-    private val local = "http://127.0.0.1:7000"
+    private val port get() = MuxBackgroundService.activePort
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private var visible = false
     private var checkingEngine = false
     private var launchError: String? = null
-    private var configLoaded = false
+    private var panelPort = 0
     private val appBackground = Color.rgb(9, 14, 23)
     private val surface = Color.rgb(17, 27, 43)
     private val border = Color.rgb(40, 57, 82)
@@ -125,6 +125,9 @@ class MainActivity : Activity() {
         motor = label("", 14).also { checklist.addView(it) }
         network = label("", 14).also { checklist.addView(it) }
         checklist.addView(label("Na 1ª busca no Nuvio, aguarde ~20s e toque em atualizar (↻)", 13, muted))
+        checklist.addView(label("Dica: Para melhor desempenho em 4K, rode o MeuStreamMux no celular Android ou PC Windows e conecte à TV via Wi-Fi.", 12, muted).apply {
+            setPadding(0, dp(8), 0, 0)
+        })
         controls.addView(checklist, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
         copyHere = button(controls, "Copiar Link Local (127.0.0.1)") { copy(localLink) }
@@ -179,7 +182,7 @@ class MainActivity : Activity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val uri = request.url
-                    return uri.scheme != "http" || uri.host != "127.0.0.1" || uri.port != 7000
+                    return uri.scheme != "http" || uri.host != "127.0.0.1" || uri.port != port
                 }
             }
         }
@@ -217,11 +220,13 @@ class MainActivity : Activity() {
     }
 
     private fun showConfiguration() {
+        val current = port
+        if (current == 0) return
         home.visibility = View.GONE
         configuration.visibility = View.VISIBLE
-        if (!configLoaded) {
-            web.loadUrl("$local/configure")
-            configLoaded = true
+        if (panelPort != current) {
+            web.loadUrl("http://127.0.0.1:$current/configure")
+            panelPort = current
         }
         closeConfig.requestFocus()
     }
@@ -261,8 +266,8 @@ class MainActivity : Activity() {
         main.post(poll)
     }
 
-    private fun readServerJson(path: String): JSONObject {
-        val c = URL("$local$path").openConnection(Proxy.NO_PROXY) as HttpURLConnection
+    private fun readServerJson(current: Int, path: String): JSONObject {
+        val c = URL("http://127.0.0.1:$current$path").openConnection(Proxy.NO_PROXY) as HttpURLConnection
         try {
             c.connectTimeout = 800
             c.readTimeout = 1000
@@ -272,22 +277,24 @@ class MainActivity : Activity() {
         } finally { c.disconnect() }
     }
 
-    private data class EngineHealth(val online: Boolean, val links: JSONObject? = null, val detail: String? = null)
+    private data class EngineHealth(val online: Boolean, val port: Int, val links: JSONObject? = null, val detail: String? = null)
 
-    private fun checkEngine(): EngineHealth {
+    private fun checkEngine(): EngineHealth? {
+        val current = port
+        if (current == 0) return null
         try {
-            check(readServerJson("/manifest.json").optString("id") == "local.meustreammux") {
-                "A porta 7000 respondeu com outro aplicativo."
+            check(readServerJson(current, "/manifest.json").optString("id") == "local.meustreammux") {
+                "A porta $current respondeu com outro aplicativo."
             }
         } catch (error: Exception) {
-            return EngineHealth(false, detail = MuxBackgroundService.safeLog(error.message ?: error.javaClass.simpleName))
+            return EngineHealth(false, current, detail = MuxBackgroundService.safeLog(error.message ?: error.javaClass.simpleName))
         }
         return try {
-            val data = readServerJson("/api/config")
-            EngineHealth(true, data.optJSONObject("links"),
+            val data = readServerJson(current, "/api/config")
+            EngineHealth(true, current, data.optJSONObject("links"),
                 if (data.optBoolean("ready")) null else "FFmpeg ou FFprobe indisponivel. Confira os logs.")
         } catch (error: Exception) {
-            EngineHealth(true, detail = MuxBackgroundService.safeLog(error.message ?: error.javaClass.simpleName))
+            EngineHealth(true, current, detail = MuxBackgroundService.safeLog(error.message ?: error.javaClass.simpleName))
         }
     }
 
@@ -322,19 +329,20 @@ class MainActivity : Activity() {
             }
         }
         val running = MuxBackgroundService.enabled
-        val online = running && health?.online == true
+        val port = this.port
+        val online = running && port > 0 && health?.online == true && health.port == port
         localLink = if (online) health?.links?.optString("local")?.takeIf { it.isNotEmpty() }
-            ?: "$local/manifest.json" else null
+            ?: "http://127.0.0.1:$port/manifest.json" else null
         val configuredLan = if (online) health?.links?.optString("lan")?.takeIf { value ->
             val host = Uri.parse(value).host.orEmpty()
             host.isNotEmpty() && host != "localhost" && !host.startsWith("127.")
         } else null
         val localPath = localLink?.let { Uri.parse(it).encodedPath }
-        lanLink = configuredLan ?: connection.ipv4?.takeIf { localPath != null }?.let { "http://$it:7000$localPath" }
+        lanLink = configuredLan ?: connection.ipv4?.takeIf { localPath != null }?.let { "http://$it:$port$localPath" }
         val detail = launchError ?: health?.detail
         val badge = when {
-            online -> "Servidor Ativo • Porta 7000"
-            running -> "Iniciando • Porta 7000"
+            online -> "Servidor Ativo • Porta $port"
+            running -> "Iniciando servidor…"
             else -> "Parado"
         }
         if (status.text.toString() != badge || status.background == null) {
@@ -343,10 +351,10 @@ class MainActivity : Activity() {
             status.background = rounded(if (online) Color.rgb(15, 48, 41) else surface, dp(20), if (online) mint else border)
         }
         motor.text = when {
-            online -> "● Motor & Porta 7000 · Ativo"
-            running -> "◌ Motor & Porta 7000 · ${MuxBackgroundService.message}"
-            MuxBackgroundService.message == "Servidor desligado" -> "○ Motor & Porta 7000 · Parado"
-            else -> "○ Motor & Porta 7000 · Parado · ${MuxBackgroundService.message}"
+            online -> "● Motor & Porta $port · Ativo"
+            running -> "◌ Motor · ${MuxBackgroundService.message}"
+            MuxBackgroundService.message == "Servidor desligado" -> "○ Motor · Parado"
+            else -> "○ Motor · Parado · ${MuxBackgroundService.message}"
         }
         if (detail != null) motor.append(" | $detail")
         motor.setTextColor(if (online && detail == null) mint else muted)
@@ -361,10 +369,10 @@ class MainActivity : Activity() {
         copyHere.isEnabled = online
         copyLan.isEnabled = lanLink != null
         config.isEnabled = online
-        if (!running && configLoaded) {
+        if (panelPort != 0 && panelPort != port) {
             if (configuration.visibility == View.VISIBLE) hideConfiguration()
             web.stopLoading()
-            configLoaded = false
+            panelPort = 0
         }
     }
 
