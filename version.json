@@ -1,0 +1,6 @@
+{
+  "versionCode": 10601,
+  "versionName": "1.6.1",
+  "apkUrl": "https://github.com/darkk2493/MeuStreamMux-Android/releases/latest/download/MeuStreamMux-v1.2.0-universal-preview.apk",
+  "notes": "Correcao de compatibilidade OpenSSL no Android 13 e verificador automatico de atualizacoes."
+}
