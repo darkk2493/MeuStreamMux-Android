@@ -129,7 +129,9 @@ class MuxBackgroundService : Service() {
                 put("LD_LIBRARY_PATH", native.absolutePath)
                 put("SSL_CERT_FILE", caBundle.absolutePath)
                 put("CURL_CA_BUNDLE", caBundle.absolutePath)
-                put("NODE_EXTRA_CA_CERTS", caBundle.absolutePath)
+                val opensslConf = File(data, "openssl.cnf").apply { if (!exists()) writeText("") }
+            put("NODE_EXTRA_CA_CERTS", caBundle.absolutePath)
+            put("OPENSSL_CONF", opensslConf.absolutePath)
                 localIpv4()?.let { put("STREAMMUX_IP", it) }
             }
             val process = synchronized(lock) {

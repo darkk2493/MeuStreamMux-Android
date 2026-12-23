@@ -51,6 +51,8 @@ class MainActivity : Activity() {
     private var lanLink: String? = null
     private lateinit var status: TextView
     private lateinit var toggle: Button
+    private lateinit var updateBtn: Button
+    private var updateApkUrl: String = "https://github.com/darkk2493/MeuStreamMux-Android/releases/latest/download/MeuStreamMux-v1.2.0-universal-preview.apk"
     private lateinit var motor: TextView
     private lateinit var network: TextView
     private lateinit var copyHere: Button
@@ -115,6 +117,8 @@ class MainActivity : Activity() {
         heading.addView(identity, LinearLayout.LayoutParams(0, -2, 1f))
         controls.addView(heading)
         toggle = button(controls, "Ligar Servidor", primary = true) { toggleServer() }
+        updateBtn = button(controls, "Atualizar App", primary = true) { openUpdateUrl() }.apply { visibility = View.GONE }
+        checkAppUpdate()
 
         val checklist = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -442,6 +446,45 @@ class MainActivity : Activity() {
         ))
         setOnClickListener { action() }
         parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+    }
+
+    private fun checkAppUpdate() {
+        io.execute {
+            try {
+                val conn = URL("https://githubusercontent.com/darkk2493/MeuStreamMux-Android/main/version.json").openConnection() as HttpURLConnection
+                conn.connectTimeout = 4000
+                conn.readTimeout = 4000
+                if (conn.responseCode == 200) {
+                    val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                    val remoteCode = json.optLong("versionCode", 0L)
+                    val remoteName = json.optString("versionName", "")
+                    val apkUrl = json.optString("apkUrl", "").takeIf { it.startsWith("https://") }
+                    val localCode = if (Build.VERSION.SDK_INT >= 28) {
+                        packageManager.getPackageInfo(packageName, 0).longVersionCode
+                    } else {
+                        @Suppress("DEPRECATION")
+                        packageManager.getPackageInfo(packageName, 0).versionCode.toLong()
+                    }
+                    if (remoteCode > localCode && remoteName.isNotEmpty()) {
+                        main.post {
+                            if (isDestroyed) return@post
+                            if (apkUrl != null) updateApkUrl = apkUrl
+                            updateBtn.text = "Atualizar App (v$remoteName disponivel)"
+                            updateBtn.visibility = View.VISIBLE
+                        }
+                    }
+                }
+                conn.disconnect()
+            } catch (_: Exception) { }
+        }
+    }
+
+    private fun openUpdateUrl() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updateApkUrl)))
+        } catch (_: Exception) {
+            Toast.makeText(this, "Abra https://github.com/darkk2493/MeuStreamMux-Android/releases", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
