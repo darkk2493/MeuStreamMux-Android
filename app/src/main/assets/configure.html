@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MeuStreamMux · Configuração</title>
-<link rel="icon" href="/logo.svg?v=dual-play" type="image/svg+xml">
+<link rel="icon" type="image/png">
 <script>
 (() => {
   const key = 'meustreammux.theme';
   const root = document.documentElement;
   try { if (localStorage.getItem(key) === 'light') root.dataset.theme = 'light'; } catch {}
   document.addEventListener('DOMContentLoaded', () => {
+    document.querySelector('link[rel=icon]').href = document.querySelector('.brand-icon').src;
     const button = document.querySelector('.theme-toggle');
     function label() {
       const next = root.dataset.theme === 'light' ? 'Modo Escuro' : 'Modo Claro';
@@ -222,12 +223,111 @@ dialog::backdrop{background:#000000B3}dialog form{display:grid;gap:10px}
 @media(max-width:700px){.theme-toggle span{display:none}.top-actions{gap:5px}.status{margin-right:0}}
 @media(max-width:380px){.top-actions .button{padding-inline:5px;gap:4px}.status{font-size:11px;gap:4px}#copy-tv svg{display:none}}
 @media(forced-colors:active){.brand h1{color:CanvasText}}
+
+/* Obsidian & Emerald */
+:root:not([data-theme=light]){
+ --page:#06080C;--ink:#F2F7FA;--muted:#A1AFBF;--line:#ffffff18;--card:rgba(19,27,36,.72);
+ --surface:#0E141D;--field:#090F16;--control:#172330;--stroke:#2B3947;--hover:#20303D;
+ --accent:#34D399;--green:#34D399;--focus:#34D399;--positive:#10B9811C;--selected:#10B98120;
+ --tag:#1C2833;--pill:#121C26;--counter:#124435;--label:#D4DFE8;--placeholder:#899BAB
+}
+:root:not([data-theme=light]) body{min-height:100vh;background:radial-gradient(ellipse 65% 510px at 75% 0,#10B98112,transparent),var(--page)}
+.brand h1{background:none;color:var(--ink);filter:none;font-size:21px}
+.brand-icon{width:42px;height:42px}
+#version,.pulse b,.support a{color:var(--green);font-weight:650}
+#version{padding:2px 7px;border-radius:6px;background:var(--positive)}
+.source,.card,.diagnosis,.support{backdrop-filter:blur(16px);box-shadow:inset 0 1px #ffffff08,0 8px 24px #0000000a;border-radius:16px}
+.source:focus-within,.diagnosis{border-color:#10B98160}
+.tabs button[aria-selected=true],.tabs button[aria-selected=true] .nav-icon{color:var(--green)}
+.tabs button[aria-selected=true]::before,.usage-track span,.switch:checked,.button.primary{background:#10B981;border-color:#10B981}
+.button.primary,.button.primary:hover:not(:disabled){color:#03251D;font-weight:700}
+.button.primary:hover:not(:disabled){background:#34D399}
+input[type=range],.backup-check{accent-color:#10B981}
+.pulse{min-height:0;display:flex;justify-content:flex-start;gap:8px 26px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pulse span{white-space:nowrap}.pulse b{margin-left:5px}
+.pulse::before{content:"Telemetria";letter-spacing:.12em;font-size:10px;font-weight:700;text-transform:uppercase}
+.fire-note{font-size:13px;border-left:3px solid #F5B747;padding:10px 14px;border-radius:4px 12px 12px 4px;background:#F5B74710;color:var(--label);margin-bottom:22px}
+.fire-note strong{color:#FCD388}[data-theme=light] .fire-note strong{color:#874400}
+.support{background:var(--card);border:1px solid var(--line);padding:16px;margin-top:24px;color:var(--muted);font-size:13px}
+.support a{display:block;text-decoration:none;font-size:14px;margin-bottom:5px}
+.support a:hover{text-decoration:underline}.support a:last-child{border-top:1px solid var(--line);padding-top:12px;margin:12px 0 0}
+@media(max-width:850px){.layout{display:flex;flex-direction:column;gap:0}.sidebar{display:contents}.tabs{order:-1;margin:6px 0 14px}.support{margin:0}.creator-credit,.restore{order:2}.pulse{gap:6px 14px}.pulse::before{display:none}}
+@media(max-width:580px){.pulse{justify-content:space-between;font-size:11px;padding-block:10px}.pulse b{margin-left:2px}.fire-note{margin-bottom:16px}.top-actions{width:100%;justify-content:space-between}}
+/* Obsidian & Emerald */
+:root{--dock:calc(72px + env(safe-area-inset-bottom,0px));--emerald:#34D399;--action:#10B981;font-family:Roboto,system-ui,sans-serif;scroll-padding-block:12px calc(var(--dock) + 106px)}
+:root:not([data-theme=light]){--page:#06080C;--surface:#10171f;--card:rgba(17,24,31,0.88);--ink:#f1f5f9;--control:#19232d;--line:#ffffff19;--stroke:#32404a;--muted:#a3b2c5;--accent:var(--emerald);--focus:var(--emerald);--selected:#10342c;--hover:#20383a;--pill:#19272c;--positive:#103128}
+:root[data-theme=light]{--emerald:#046747;--selected:#d9f6ea}
+body{padding-bottom:calc(var(--dock) + 112px);overflow-wrap:anywhere}
+.top-inner,.layout,.save-inner{max-width:760px;padding-inline:16px}
+.top-inner{gap:10px;padding-block:12px}
+.brand{display:grid;grid-template-columns:42px 1fr;gap:0 10px}
+.brand-icon{width:42px;height:42px;grid-row:span 2}
+.brand h1{color:var(--ink);background:none;filter:none;line-height:1.18}
+.top-actions{gap:6px;justify-content:space-between}
+.top-actions .button{font-size:13px;padding:6px 9px}
+body .layout{display:flex;flex-direction:column;gap:12px;padding-top:18px}
+.sidebar{order:2;border:0;padding:0;margin:0;display:flex;flex-direction:column}
+.creator-credit{order:2;text-align:center;white-space:normal}
+.nav-label{display:none}
+.sidebar .tabs{position:fixed;z-index:6;inset:auto 0 0;height:var(--dock);padding:4px max(4px,calc((100vw - 740px)/2)) calc(4px + env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;background:var(--surface);border-top:1px solid var(--line);overflow:visible}
+.tabs button[role=tab]{min-width:0;flex-direction:column;justify-content:center;border-radius:14px;padding:1px;gap:1px;font-size:12px;line-height:1.2}
+.tabs button[aria-selected=true]::before{display:none}
+.tabs button[aria-selected=true],.tabs button[aria-selected=true] .nav-icon{color:var(--emerald);background:var(--selected)}
+.tabs .nav-icon,.tabs .nav-icon svg{width:22px;height:22px}
+.tabs button .badge,.tabs button[aria-selected=true] .badge{background:transparent;padding:0;margin:0;color:inherit;font-size:10px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+body .save-bar{bottom:var(--dock);padding:0;z-index:5;transform:none;transition:none}
+.save-inner{padding-block:8px}
+.feedback{bottom:calc(var(--dock) + 10px);z-index:7}
+.save-bar.pending+.feedback{bottom:calc(var(--dock) + 100px)}
+body .button,body button,body summary,body select,body textarea,body input:not(.switch):not(.backup-check),body a,.top-actions .button,.save-actions .button{min-height:48px;min-width:48px}
+body input,body select,body textarea{font-size:16px!important}
+body .button,.restore{border-radius:14px;font-size:14px}
+body .button.primary,body .qr-toggle,body .button.primary:hover:not(:disabled),body .qr-toggle:hover:not(:disabled){background:var(--action);color:#031811;border:0;font-weight:700}
+body :focus-visible{outline:2px solid var(--emerald);outline-offset:1px}
+body summary{padding-block:13px}
+body a{display:inline-flex;align-items:center;color:var(--emerald)}
+body .reveal{right:0;width:48px}
+body .manifest input{padding-right:50px!important}
+body .switch{width:48px;flex-basis:48px;height:48px;background:transparent;border:0}
+body .switch::after{content:"";position:absolute;inset:11px 1px;border-radius:18px;background:var(--stroke)}
+body .switch:checked::after{background:var(--action)}
+body .switch::before{z-index:1;width:18px;height:18px;left:5px;top:15px;background:white}
+body .switch:checked::before{transform:translateX(20px);background:#06251c}
+label:has(.backup-check){min-height:48px;display:flex;align-items:center}
+.source-grid,#panel-quality .fields,.fields,.stack,.metrics,.quick-guide{grid-template-columns:minmax(0,1fr);gap:14px}
+.card,.source,.stack,#panel-quality .fields,.metrics .card{border-radius:20px;padding:16px}
+.section-title h2{font-size:23px;letter-spacing:-.035em}
+.section-head .button,.button-row>.button{flex:1 1 215px}
+.source-foot .button{flex:1 1 auto}
+.hint{font-size:14px;line-height:1.55}
+.pair.card{border-color:var(--action);background:linear-gradient(145deg,#10b98118,transparent 65%),var(--card);padding:14px}
+.pair h3{font-size:21px;color:var(--emerald)}
+.pair .button-row{display:grid;grid-template-columns:minmax(0,1fr)}
+.pair .qr-toggle{order:-1}
+.tv-code canvas{width:294px;max-width:100%;height:auto}
+.tv-code{grid-template-columns:minmax(0,1fr)}
+.fire-note{border-left:3px solid #f59e0b;padding:6px 12px;color:var(--ink)}
+.support a{font-weight:700;text-decoration:underline}
+.support input{font-size:16px;user-select:all}
+@media(max-width:350px){.layout,.top-inner,.save-inner{padding-inline:10px}.top-actions .button{padding:4px;font-size:12px}.status{font-size:11px}.top-actions{gap:3px}.card,.source,.stack,#panel-quality .fields{padding:12px}.tabs button[role=tab]{font-size:11px}}
+@media(min-width:851px) and (pointer:fine),(min-width:960px) and (hover:none){.top-inner,.layout,.save-inner{max-width:1090px}.source-grid,.metrics,.quick-guide{grid-template-columns:repeat(2,minmax(0,1fr))}.pair .button-row{grid-template-columns:repeat(3,1fr)}}
+
+body input:not([type=hidden]):not([type=file]):not(.backup-check),body .source-foot .button{min-height:48px!important}
+body .pair .tv-code{padding:0;grid-row:2}
+body .pair .tv-code canvas{border-radius:5px}
+body .pair .tv-code .hint{font-size:12px}
+body .pair .tv-code:not([hidden])~.fire-note{margin-top:4px}
+body .pair .button-row .qr-toggle{grid-column:1/-1}
+@media(max-width:350px){body .pair.card{padding:12px}}
+body input.switch:checked{background:transparent}body input.switch{vertical-align:middle}
+
+.top-inner.pulse{display:flex;flex-wrap:wrap;gap:6px 12px}.sidebar .tabs{margin:0}.support{order:1}
 </style>
 </head>
 <body>
 <header class="topbar">
   <div class="top-inner">
-    <div class="brand"><img class="brand-icon" src="/logo.svg?v=dual-play" alt="" width="36" height="36"><h1>MeuStreamMux</h1><span id="version">v1.6.0</span></div>
+    <div class="brand"><img class="brand-icon" width="42" height="42" alt="" src="data:image/png;base64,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"><h1>MeuStreamMux</h1><span id="version">v1.6.2</span></div>
     <div class="top-actions">
       <span class="status" id="server-status" data-online="false"><i></i><span>Verificando servidor</span></span>
       <button type="button" class="button subtle theme-toggle" aria-label="Modo Claro"><svg aria-hidden="true" class="icon sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 12a4 4 0 1 0-8 0 4 4 0 1 0 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><svg aria-hidden="true" class="icon moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 15A9 9 0 0 1 9 3.5 9 9 0 1 0 20.5 15Z"/></svg><span>Modo Claro</span></button>
@@ -235,20 +335,31 @@ dialog::backdrop{background:#000000B3}dialog form{display:grid;gap:10px}
     </div>
   </div>
 </header>
+<div class="top-inner pulse" aria-label="Telemetria do servidor">
+  <span>Perfil <b class="live-profile">—</b></span>
+  <span>Cache HLS <b class="live-cache">—</b></span>
+  <span>Rede <b class="live-network">—</b></span>
+</div>
 <div class="top-inner" id="search-complete" role="status" hidden>Busca em segundo plano concluída — atualize a lista no Nuvio!</div>
 <div class="layout">
   <nav class="sidebar" aria-label="Configuração">
     <div class="nav-label">Configuração</div>
     <div class="tabs" role="tablist" aria-label="Seções de configuração">
-      <button type="button" role="tab" id="tab-sources" aria-controls="panel-sources" aria-selected="true"><span class="nav-icon"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" width="18" height="18" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7 12 2l9 5-9 5ZM3 12l9 5 9-5M3 17l9 5 9-5"/></svg></span> Fontes e Pareamento <small class="badge" id="badge-sources">—</small></button>
-      <button type="button" role="tab" id="tab-quality" aria-controls="panel-quality" aria-selected="false" tabindex="-1"><span class="nav-icon"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" width="18" height="18" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2m3-5v10m4-14v18m4-14v10m3-5h2"/></svg></span> Qualidade e Áudio <small class="badge" id="badge-quality">—</small></button>
-      <button type="button" role="tab" id="tab-links" aria-controls="panel-links" aria-selected="false" tabindex="-1"><span class="nav-icon"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" width="18" height="18" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM8 21h8m-4-4v4M10 8l4 2.5-4 2.5Z"/></svg></span> Links e TV <small class="badge" id="badge-links">—</small></button>
-      <button type="button" role="tab" id="tab-cache" aria-controls="panel-cache" aria-selected="false" tabindex="-1"><span class="nav-icon"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" width="18" height="18" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"/></svg></span> Cache e Diagnóstico <small class="badge" id="badge-cache">—</small></button>
+      <button type="button" role="tab" id="tab-sources" aria-controls="panel-sources" aria-selected="true"><span class="nav-icon"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" width="18" height="18" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7 12 2l9 5-9 5ZM3 12l9 5 9-5M3 17l9 5 9-5"/></svg></span> Fontes <small class="badge" id="badge-sources">—</small></button>
+      <button type="button" role="tab" id="tab-quality" aria-controls="panel-quality" aria-selected="false" tabindex="-1"><span class="nav-icon"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" width="18" height="18" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2m3-5v10m4-14v18m4-14v10m3-5h2"/></svg></span> Qualidade <small class="badge" id="badge-quality">—</small></button>
+      <button type="button" role="tab" id="tab-links" aria-controls="panel-links" aria-selected="false" tabindex="-1"><span class="nav-icon"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" width="18" height="18" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM8 21h8m-4-4v4M10 8l4 2.5-4 2.5Z"/></svg></span> TV e Links <small class="badge" id="badge-links">—</small></button>
+      <button type="button" role="tab" id="tab-cache" aria-controls="panel-cache" aria-selected="false" tabindex="-1"><span class="nav-icon"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" width="18" height="18" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"/></svg></span> Sistema <small class="badge" id="badge-cache">—</small></button>
     </div>
+    <aside class="support">
+      <a href="https://torbox.app/subscription?referral=d5b720c7-c815-428b-a2e5-7f7fdb5dbcfb" target="_blank" rel="noopener noreferrer">Assinar TorBox ↗</a>
+      Use este link de indicação e ganhe <strong>+7 dias grátis por mês contratado</strong> na 1ª assinatura paga.
+      <a href="https://livepix.gg/vitaldev" target="_blank" rel="noopener noreferrer">Apoiar pelo LivePix ↗</a>
+    </aside>
     <p class="creator-credit"><a href="https://github.com/darkk2493/MeuStreamMux-Android" target="_blank" rel="noopener noreferrer"><strong>VitalDev (@darkk2493)</strong> • Open-Source</a></p>
     <button type="button" class="restore" id="restore" disabled>Restaurar padrão das fontes</button>
   </nav>
   <main>
+    <aside class="fire-note"><strong>Não execute o servidor no Fire TV Stick.</strong> Rode o servidor no PC e use o Fire TV Stick apenas como player, na mesma rede.</aside>
     <form id="settings">
       <section id="panel-sources" role="tabpanel" aria-labelledby="tab-sources">
         <div class="section-title section-head"><h2>Fontes e Pareamento</h2><button type="button" id="test-sources" class="button subtle" disabled>Testar fontes ativas</button></div>
@@ -281,7 +392,7 @@ dialog::backdrop{background:#000000B3}dialog form{display:grid;gap:10px}
         <div class="card fields"><h3 class="wide">Áudio e Sincronia</h3>
           <div><label for="language">Idioma de áudio</label><select id="language"><option value="pt-BR">Português (PT-BR)</option><option value="es-419">Español Latino (ES-LAT)</option><option value="en">Inglês (EN)</option><option value="all">Todos os idiomas</option></select><p class="hint">Escolha uma faixa exclusiva ou mantenha todos os idiomas disponíveis.</p></div>
           <div><label for="vod-m3u">Lista IPTV M3U (VOD) para áudio</label><input id="vod-m3u" type="password" inputmode="url" maxlength="8192" placeholder="https://…" autocomplete="off"><button type="button" class="button subtle" id="test-m3u" disabled>Testar Link M3U</button><span class="hint" id="m3u-result" role="status"></span></div>
-          <div class="wide"><div class="section-head"><label for="audio-offset">Ajuste fino de áudio</label><output id="offset-value" for="audio-offset">0,000 s</output></div><input id="audio-offset" type="range" min="-2" max="2" step="0.001" value="0"><div class="range-labels"><span>−2,0 s</span><span>0</span><span>+2,0 s</span></div><p class="hint">Valores positivos atrasam o áudio e negativos adiantam. Vale para novas sessões.</p></div>
+          <div class="wide"><div class="section-head"><label for="audio-offset">Ajuste fino de áudio</label><output id="offset-value" for="audio-offset">0,000 s</output></div><input id="audio-offset" type="range" min="-2" max="2" step="0.001" value="0"><div class="range-labels"><span>−2,0 s</span><span>0</span><span>+2,0 s</span></div><p class="hint">Valores positivos atrasam o áudio e negativos adiantam. Vale para novas sessões.</p><label for="audio-offset-mode" style="margin-top:12px">Modo de ajuste</label><select id="audio-offset-mode"><option value="absolute">Absoluto (padrão)</option><option value="complementary">Complementar à sincronia automática</option></select><p class="hint">No modo absoluto, um ajuste manual substitui a correção automática. No complementar, os ajustes global e por fonte se somam à sincronia validada e preservam a velocidade.</p></div>
         </div>
         <div class="card fields"><h3 class="wide">Desempenho e Limites</h3>
           <div><label for="max-gb">Tamanho máximo (GB)</label><input id="max-gb" type="number" min="0.01" step="any" placeholder="Sem limite"><p class="hint">Deixe em branco para buscar sem limite de tamanho.</p></div>
@@ -290,8 +401,8 @@ dialog::backdrop{background:#000000B3}dialog form{display:grid;gap:10px}
       </section>
       <section id="panel-links" role="tabpanel" aria-labelledby="tab-links" hidden>
         <div class="section-title"><h2>Links e TV</h2></div>
-        <div class="card stack"><h3>Links do Nuvio</h3><p class="hint">No Nuvio, abra a seção Addons e cole o link do manifesto. Use o link de rede para TVs e outros aparelhos conectados ao mesmo Wi-Fi.</p><p class="hint" id="network-info"></p><div class="button-row"><button type="button" class="button secondary" id="copy-local" disabled>Copiar Link Local</button><button type="button" class="button secondary" id="copy" disabled>Copiar Link da Rede (Wi-Fi)</button><button class="button qr-toggle" type="button" aria-expanded="false" disabled>Mostrar QR Code (TV)</button></div><div class="tv-code stack" hidden><p class="hint">Escaneie na mesma rede Wi-Fi. O código contém o link privado do manifesto.</p></div></div>
-        <div class="card stack"><h3>Último stream</h3><p class="hint">Abra um vídeo primeiro para copiar o link de reprodução.</p><div class="button-row"><button type="button" class="button secondary" id="copy-latest">Copiar Link do Último Stream</button></div></div>
+        <div class="card stack pair"><h3>Parear com a TV</h3><p class="hint">No Nuvio, abra a seção Addons e cole o link do manifesto. Use o link de rede para TVs e outros aparelhos conectados ao mesmo Wi-Fi.</p><p class="hint" id="network-info"></p><div class="button-row"><button type="button" class="button secondary" id="copy-local" disabled>Copiar Link Local</button><button type="button" class="button secondary" id="copy" disabled>Copiar Link da Rede (Wi-Fi)</button><button class="button qr-toggle" type="button" aria-expanded="false" disabled>Mostrar QR Code (TV)</button></div><div class="tv-code stack" hidden><p class="hint">Escaneie na mesma rede Wi-Fi. O código contém o link privado do manifesto.</p></div></div>
+        <div class="card stack"><h3>Último stream</h3><p class="hint">Use o link no PC do servidor, após iniciar um vídeo. O último stream não está disponível em outros aparelhos.</p><div class="button-row"><button type="button" class="button secondary" id="copy-latest">Copiar Link do Último Stream</button></div></div>
         <div class="card stack">
           <h3>Exportar / Importar Configurações</h3>
           <label><input type="checkbox" id="mask-export" class="backup-check" checked> Ocultar chaves privadas de Debrid ao exportar</label>
@@ -315,6 +426,7 @@ dialog::backdrop{background:#000000B3}dialog form{display:grid;gap:10px}
         <div class="section-title"><h2>Cache e Diagnóstico</h2></div>
         <div class="metrics"><div class="card"><span>Streams ativos</span><strong id="active-streams">-</strong></div><div class="card"><span>Cache FFprobe válido</span><strong id="probe-count">—</strong></div><div class="card"><span>Buscas em memória</span><strong id="search-count">—</strong></div><div class="card"><span>Sessões HLS</span><strong id="session-count">—</strong></div></div>
         <div class="card stack"><div class="storage"><h3>Armazenamento temporário HLS</h3><strong id="hls-usage">—</strong></div><div class="usage-track" aria-hidden="true"><span></span></div><p class="hint usage-scale">Aguardando medição…</p></div>
+        <div class="card stack"><h3>Cache temporário do Android</h3><p class="hint">O HLS usa a pasta privada do aplicativo.</p><input id="temp-dir-path" type="hidden"><span id="temp-badge" hidden></span></div>
         <div class="card stack"><h3>Status do servidor</h3><p class="hint" id="diagnostic-status" role="status">Abra esta aba para consultar o status.</p><div class="button-row"><button type="button" class="button" id="refresh-status">Atualizar status</button><button type="button" class="button" id="read-cache">Ler probe-cache.json</button><button type="button" class="button danger" id="clear-cache" disabled>Limpar Cache/Quarentena e Temporários Inativos</button></div><input id="cache-file" type="file" accept=".json,application/json" hidden><p class="hint" id="probe-note">Selecione o arquivo <code>probe-cache.json</code> para contar as entradas válidas. A leitura é local.</p></div>
       </section>
     </form>
@@ -332,11 +444,6 @@ const defaults = [
   { id: 'comet', name: 'Comet', host: /^comet(?:[.-]|$)/i },
   { id: 'aiostreams', name: 'AIOStreams/Meteor', host: /^(?:aiostreams|meteor)(?:[.-]|$)/i },
   { id: 'fenixflix', name: 'FenixFlix', host: /^fenixflix(?:[.-]|$)/i }
-];
-const suggestedSources = [
-  ['torz', 'StremThru Torz'], ['jackettio', 'Jackettio'], ['mediafusion', 'MediaFusion'],
-  ['brasil-rd', 'BRASIL-RD'], ['fastcine', 'FastCine'], ['froststream', 'FrostStream'],
-  ['mico-leao', 'Mico-Leão'], ['bestcine', 'BestCine']
 ];
 const storageKey = 'meustreammux:configure:v1';
 const sourceStates = new WeakMap();
@@ -498,16 +605,6 @@ function manifestURL(value) {
   return url.href;
 }
 function canonicalSources(data) {
-  const rows = savedSources(data);
-  const normalize = value => value.normalize('NFD').replace(/[^a-z0-9]/gi, '').toLowerCase();
-  for (const [id, name] of suggestedSources) {
-    if (rows.length >= 16) break;
-    if (rows.some(row => row.id === id || normalize(sourceLabel(row)).includes(normalize(name)))) continue;
-    rows.push({ id, name, enabled: true, url: '' });
-  }
-  return rows;
-}
-function savedSources(data) {
   const prepared = defaults.map(({ id, name }) => ({ id, name, enabled: true, url: '' }));
   if (Array.isArray(data.sources)) {
     const extras = data.sources.filter(row => !defaults.some(base => base.id === row.id));
@@ -545,17 +642,15 @@ function maskManifest(value) {
 }
 function snapshot() {
   return { sources, audioMode: el('language').value,
-    debridEconomyMode: el('debrid-economy-mode').checked, forceDirectRemux: el('force-direct-remux').checked,
-    maxConcurrentStreams: Number(el('max-concurrent-streams').value), vodM3u: el('vod-m3u').value.trim(), audioOffsetSeconds: el('audio-offset').valueAsNumber,
+    debridEconomyMode: el('debrid-economy-mode').checked, forceDirectRemux: el('force-direct-remux').checked, tempDirPath: el('temp-dir-path').value.trim(),
+    maxConcurrentStreams: Number(el('max-concurrent-streams').value), vodM3u: el('vod-m3u').value.trim(), audioOffsetSeconds: el('audio-offset').valueAsNumber, audioOffsetMode: el('audio-offset-mode').value,
     profile: { mode: el('profile').value, maxGB: el('max-gb').value === '' ? null : el('max-gb').valueAsNumber } };
 }
 function rememberDraft() {
   dirty = JSON.stringify(snapshot()) !== savedState;
   showChanges();
   const { vodM3u, ...draft } = snapshot();
-  try { localStorage.setItem(storageKey, JSON.stringify({
-    ...draft, ...(vodM3u === maskedSecret ? { vodM3u } : {}), dirty
-  })); } catch {}
+  try { localStorage.setItem(storageKey, JSON.stringify({ ...draft, dirty })); } catch {}
   updateDiagnosis();
 }
 function rememberSaved() {
@@ -592,7 +687,7 @@ function make(tag, className, label) {
   return node;
 }
 const sourceLogoPainters = new WeakMap();
-const pendingLogos = new Map();
+// Fontes desativadas usam apenas a prévia local. O teste ativo já retorna o logo.
 const logoStorageKey = 'meustreammux.source-logos.v1';
 function paintSourceAvatar(avatar, row) {
   const frost = /frost[\s._-]*stream/i.test(sourceLabel(row));
@@ -628,20 +723,6 @@ function saveSourceLogo(key, logo) {
   if (logo) cache.set(key, logo);
   while (cache.size > 32) cache.delete(cache.keys().next().value);
   try { localStorage.setItem(logoStorageKey, JSON.stringify([...cache])); } catch {}
-}
-function fetchSourceLogo(manifest) {
-  if (!pendingLogos.has(manifest)) {
-    const request = fetch(manifest, {
-      credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(4000)
-    }).then(async response => response.ok ? validLogo((await response.json())?.logo, response.url || manifest) : null)
-      .catch(() => null)
-      .then(async logo => logo ?? await runAction('/api/test-sources', { urls: [manifest] })
-        .then(({ results }) => results?.[0]?.online ? validLogo(results[0].logo) : null)
-        .catch(() => null))
-      .finally(() => pendingLogos.delete(manifest));
-    pendingLogos.set(manifest, request);
-  }
-  return pendingLogos.get(manifest);
 }
 function sourceTag(tag, row) {
   const role = sourceRole(row);
@@ -691,9 +772,12 @@ function renderSources() {
         return true;
       }
       const cached = validLogo(readLogoCache().get(key));
-      if (cached) void show(cached);
-      const asset = await (testResult ? testResult.then(result =>
-        result?.online && typeof result.logo === 'string' ? validLogo(result.logo) : null) : fetchSourceLogo(manifest));
+      const preview = cached && (cached.startsWith('data:') || (row.enabled && navigator.onLine !== false)) ? show(cached) : null;
+      if (!testResult) return;
+      const result = await testResult;
+      const asset = result?.online && typeof result.logo === 'string' ? validLogo(result.logo) : null;
+      if (asset && navigator.onLine === false && !asset.startsWith('data:')) return;
+      if (asset === cached && preview && await preview) return;
       if (request !== logoRequest || !mark.isConnected || asset === null) return;
       // Supersede any decode still pending for the cached preview.
       const fresh = ++logoRequest;
@@ -866,15 +950,28 @@ function updateOffset() {
     minimumFractionDigits: 3, maximumFractionDigits: 3
   }) + ' s';
 }
+let savedTempDir = '';
+function paintTempBadge() {
+  const badge = el('temp-badge');
+  const path = el('temp-dir-path').value.trim();
+  badge.dataset.mode = path === savedTempDir && savedTempDir ? 'custom' : '';
+  badge.textContent = path !== savedTempDir ? 'Alteração não salva'
+    : savedTempDir ? 'Pasta personalizada configurada' : 'Cache privado do Android';
+  badge.title = savedTempDir ? 'O servidor decide por sessão se há espaço suficiente para usar a pasta personalizada.' : '';
+}
+el('temp-dir-path').addEventListener('input', paintTempBadge);
 function apply(data) {
   sources = canonicalSources(data);
   el('language').value = ['pt-BR', 'es-419', 'en', 'all'].includes(data.audioMode) ? data.audioMode : data.ptBrOnlyMode === false ? 'all' : 'pt-BR';
   el('vod-m3u').value = data.vodM3u || '';
   el('audio-offset').value = data.audioOffsetSeconds ?? 0;
-  el('debrid-economy-mode').checked = data.debridEconomyMode !== false;
+  el('audio-offset-mode').value = data.audioOffsetMode === 'complementary' ? 'complementary' : 'absolute';
+  el('debrid-economy-mode').checked = data.debridEconomyMode === true;
   el('force-direct-remux').checked = data.forceDirectRemux !== false;
+  el('temp-dir-path').value = data.tempDirPath || '';
+  paintTempBadge();
   el('max-concurrent-streams').value = [1, 2, 4, 6].includes(data.maxConcurrentStreams) ? data.maxConcurrentStreams : 4;
-  if (data.version) el('version').textContent = 'v' + data.version + ' · Porta ' + (data.port || location.port);
+  if (data.version) el('version').textContent = 'v' + data.version;
   if (links) {
     const address = new URL(links.lan);
     const available = !['127.0.0.1', 'localhost', '[::1]'].includes(address.hostname);
@@ -882,7 +979,7 @@ function apply(data) {
     hideCode();
     qrToggle.disabled = !available;
     el('tv-address').textContent = available ? '' : 'Rede indisponível';
-    el('badge-links').textContent = available ? 'Wi-Fi' : 'Local';
+    document.querySelector('.live-network').textContent = el('badge-links').textContent = available ? 'Wi-Fi' : 'Local';
   }
   el('profile').value = data.profile?.mode || 'default';
   el('max-gb').value = data.profile?.maxGB ?? '';
@@ -936,6 +1033,7 @@ async function save() {
   try {
     const data = await api(snapshot());
     links = data.links;
+    savedTempDir = data.tempDirPath || '';
     apply(data);
     paintProfile(data.profile?.mode);
     rememberSaved();
@@ -960,10 +1058,9 @@ el('export-config').addEventListener('click', () => {
     id, name, enabled, url: masked ? maskManifest(url) : url, audioOffsetSec
   }));
   if (masked && data.vodM3u) data.vodM3u = maskedSecret;
-  const text = JSON.stringify(data, null, 2);
-  el('config-text').value = text;
+  el('config-text').value = JSON.stringify(data, null, 2);
   el('config-text-options').open = true;
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
   const link = make('a');
   link.href = url;
   link.download = 'MeuStreamMux-config.json';
@@ -971,46 +1068,48 @@ el('export-config').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   feedback(masked ? 'Configurações exportadas com URLs privadas mascaradas.' : 'Configurações exportadas com as chaves incluídas.');
 });
-el('import-config').addEventListener('click', () => {
-  el('config-text-options').open = true;
-  el('config-file').click();
+async function readJSONFile(file) {
+  const text = typeof file.text === 'function' ? await file.text() : await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reader.onabort = () => reject(new Error('Não foi possível ler o arquivo.'));
+    reader.readAsText(file, 'UTF-8');
+  });
+  return JSON.parse(text.replace(/^\uFEFF/, ''));
+}
+el('import-config').addEventListener('click', () => el('config-file').click());
+el('config-file').addEventListener('change', async event => {
+  const input = event.currentTarget;
+  const file = input.files?.[0];
+  input.value = '';
+  await importAndroidConfig(file);
 });
-async function importConfiguration(text) {
-  if (saving || !links) return;
+el('select-config').addEventListener('click', () => el('config-text').select());
+el('paste-config').addEventListener('click', () => importAndroidConfig(new Blob([el('config-text').value])));
+async function importAndroidConfig(file) {
+  if (!file || saving || !links) return;
   try {
-    if (new Blob([text]).size > 96 * 1024) throw new Error('O JSON de configuração deve ter até 96 KiB.');
-    if (!data || typeof data !== 'object' || !Array.isArray(data.sources) || data.sources.length > 16 ||
-        data.sources.some(row => !row || typeof row.id !== 'string' || typeof row.name !== 'string' ||
+    if (file.size > 96 * 1024) throw new Error('O arquivo de configuração deve ter até 96 KiB.');
+    const config = await readJSONFile(file);
+    if (!config || typeof config !== 'object' || !Array.isArray(config.sources) || config.sources.length > 16 ||
+        config.sources.some(row => !row || typeof row.id !== 'string' || typeof row.name !== 'string' ||
           typeof row.enabled !== 'boolean' || typeof row.url !== 'string')) throw new Error('Selecione um JSON de configuração válido do MeuStreamMux.');
     const current = snapshot();
-    const imported = { ...current, ...data, sources: data.sources.map(row => {
+    const imported = { ...current, audioOffsetMode: 'absolute', ...config, version: undefined, sources: config.sources.map(row => {
       const existing = current.sources.find(previous => previous.id === row.id &&
         !previous.url.includes(maskedSecret) && maskManifest(previous.url) === row.url);
       return { id: row.id, name: row.name, enabled: row.enabled, url: existing?.url ?? row.url,
         audioOffsetSec: row.audioOffsetSec };
     }) };
-    if (data.vodM3u === maskedSecret && current.vodM3u && current.vodM3u !== maskedSecret) imported.vodM3u = current.vodM3u;
+    if (config.vodM3u === maskedSecret && current.vodM3u && current.vodM3u !== maskedSecret) imported.vodM3u = current.vodM3u;
+    if (canonicalSources(imported).length > 16) throw new Error('O arquivo ultrapassa o limite de 16 fontes com as fontes padrão.');
     apply(imported);
     rememberDraft();
     if (await save()) feedback('Configurações importadas e salvas.');
-  } catch (error) { feedback(error.message, true); }
+  } catch (error) { feedback(error instanceof SyntaxError ? 'JSON inválido. Confira o arquivo selecionado.' : error.message, true); }
 }
-el('config-file').addEventListener('change', async event => {
-  const [file] = event.target.files;
-  if (!file) return;
-  try {
-    if (file.size > 96 * 1024) throw new Error('O JSON de configuração deve ter até 96 KiB.');
-    await importConfiguration(await file.text());
-  } catch (error) { feedback(error.message, true); }
-  finally { event.target.value = ''; }
-});
-el('select-config').addEventListener('click', () => {
-  el('config-text').focus();
-  el('config-text').select();
-});
-el('paste-config').addEventListener('click', () => importConfiguration(el('config-text').value));
-for (const id of ['language', 'profile', 'max-gb', 'vod-m3u', 'max-concurrent-streams', 'force-direct-remux', 'debrid-economy-mode']) el(id).addEventListener('change', rememberDraft);
-for (const id of ['max-gb','vod-m3u']) el(id).addEventListener('input', rememberDraft);
+for (const id of ['language', 'profile', 'audio-offset-mode', 'max-gb', 'vod-m3u', 'max-concurrent-streams', 'force-direct-remux', 'debrid-economy-mode', 'temp-dir-path']) el(id).addEventListener('change', rememberDraft);
+for (const id of ['max-gb','vod-m3u','temp-dir-path']) el(id).addEventListener('input', rememberDraft);
 el('audio-offset').addEventListener('input', () => { updateOffset(); rememberDraft(); });
 el('add').addEventListener('click', () => {
   if (sources.length >= 16) return;
@@ -1020,8 +1119,8 @@ el('add').addEventListener('click', () => {
   rememberDraft();
 });
 el('restore').addEventListener('click', () => {
-  sources = canonicalSources({ sources: sources.filter(row => defaults.some(item => item.id === row.id) ||
-    suggestedSources.some(([id]) => id === row.id)).map(row => ({ ...row, enabled: true })) });
+  sources = sources.filter(row => defaults.some(item => item.id === row.id))
+    .map(row => ({ ...row, enabled: true }));
   renderSources();
   rememberDraft();
   feedback('Fontes padrão selecionadas. Salve para aplicar.');
@@ -1185,21 +1284,21 @@ for (const [id, key, message] of [['copy-local', 'local', 'Link local copiado.']
     await copyLink(links[key], message);
   });
 }
-const latestLink = () => new URL('/play-latest.m3u8', location.origin).href;
+const latestLink = () => new URL('/play-latest.m3u8', links?.local || location.origin).href;
 el('copy-latest').addEventListener('click', () => copyLink(latestLink(), 'Link do último stream copiado.'));
 el('copy-tv').addEventListener('click', () => {
   if (links) copyLink(links.lan, 'Link Wi-Fi da TV copiado.');
 });
 
 function paintProfile(mode) {
-  el('badge-quality').textContent = mode === '4k' ? '4K' : mode === '1080p' ? '1080p' : 'Padrão';
+  document.querySelector('.live-profile').textContent = el('badge-quality').textContent = mode === '4k' ? '4K' : mode === '1080p' ? '1080p' : 'Padrão';
 }
 let scaleGiB = 1;
 function paintUsage(bytes) {
   const text = Number.isFinite(bytes)
     ? (bytes >= 1073741824 ? (bytes / 1073741824).toFixed(2) + ' GiB' : (bytes / 1048576).toFixed(1) + ' MiB')
     : '—';
-  el('badge-cache').textContent = el('hls-usage').textContent = text;
+  document.querySelector('.live-cache').textContent = el('badge-cache').textContent = el('hls-usage').textContent = text;
   const track = document.querySelector('.usage-track span');
   const caption = document.querySelector('.usage-scale');
   if (!Number.isFinite(bytes)) { track.style.width = '0%'; caption.textContent = 'Medição indisponível.'; return; }
@@ -1218,16 +1317,14 @@ function paintProbeCount() {
   if (probeEntries) el('probe-count').textContent = probeEntries.filter(expiry => expiry > Date.now()).length;
 }
 let refreshing = false;
-async function refreshStatus(manual = false) {
+async function refreshStatus(manual = false, snapshotData = null) {
   if (refreshing) return;
   refreshing = true;
   el('refresh-status').disabled = true;
   paintProbeCount();
   const status = el('diagnostic-status');
   try {
-    const r = await fetch('/api/status', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
-    if (!r.ok) throw new Error(r.status === 403 ? 'Para consultar métricas, abra o painel em localhost no aparelho que executa o servidor.' : 'Status indisponível.');
-    const data = await r.json();
+    const data = snapshotData || await requestStatus('/api/status');
     el('search-count').textContent = data.searches ?? '—';
     el('session-count').textContent = data.sessions ?? '-';
     el('active-streams').textContent = data.activeStreams ?? '-';
@@ -1235,10 +1332,6 @@ async function refreshStatus(manual = false) {
     status.textContent = 'Sondagens ativas: ' + (data.activeProbes ?? '—') + ' · na fila: ' + (data.queuedProbes ?? '—') +
       ' · limpezas pendentes: ' + (data.pendingCleanup ?? '—') +
       (Number.isFinite(data.rss) ? ' · memória: ' + Math.round(data.rss / 1048576) + ' MiB' : '');
-    const vocal = data.vocalProbeStats || {};
-    status.append(make('span', '', ' · Sincronia vocal — ' + (vocal.completed ?? 0) + ' concluídas, ' +
-      (vocal.inconclusive ?? 0) + ' inconclusivas, ' + (vocal.pending ?? 0) + ' na fila, ' +
-      (vocal.active ?? 0) + ' em análise, ' + (vocal.rejectionReasons?.incompatible_edition ?? 0) + ' edições incompatíveis.'));
     if (manual) feedback('Métricas atualizadas.');
   } catch (error) {
     status.textContent = error.message;
@@ -1255,7 +1348,7 @@ el('cache-file').addEventListener('change', async event => {
   if (!file) return;
   try {
     if (file.size > 12 * 1024 * 1024) throw new Error('Arquivo acima do limite de 12 MB.');
-    const entries = JSON.parse(await file.text());
+    const entries = await readJSONFile(file);
     if (!Array.isArray(entries) || !entries.every(row => Array.isArray(row) && /^[a-f0-9]{64}$/.test(row[0]) &&
         Number.isFinite(row[1]?.expires))) throw new Error('Selecione um probe-cache.json válido.');
     probeEntries = entries.map(([, item]) => item.expires);
@@ -1279,17 +1372,28 @@ el('clear-cache').addEventListener('click', async () => {
 
 let lastBackgroundPairAt;
 let searchBannerTimer;
+async function requestStatus(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const response = await fetch(url, {cache:'no-store', signal:controller.signal});
+    if (!response.ok) throw new Error(response.status === 403 ? 'Sem acesso ao diagnóstico. Abra o painel no PC do servidor.' : 'Status indisponível.');
+    return await response.json();
+  } finally { clearTimeout(timer); }
+}
 let pollTimer;
 let polling = false;
 async function pollSearchStatus() {
   if (document.hidden || polling || !links) return;
   polling = true;
   try {
-    const response = await fetch('/api/status?badges=1', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
-    if (!response.ok) return;
-    const data = await response.json();
-    paintUsage(data.hlsTempBytes);
-    paintProfile(data.profile);
+    const full = !el('panel-cache').hidden;
+    const data = await requestStatus(full ? '/api/status' : '/api/status?badges=1');
+    el('server-status').dataset.online = 'true';
+    if (full) await refreshStatus(false, data);
+    else { paintUsage(data.hlsTempBytes); paintProfile(data.profile); }
+    document.querySelector('.live-profile').textContent = el('badge-quality').textContent;
+    document.querySelector('.live-network').textContent = el('badge-links').textContent;
     el('server-status').querySelector('span').textContent = 'Servidor ativo';
     const current = Number(data.lastBackgroundPairAt) || 0;
     if (lastBackgroundPairAt !== undefined && current > lastBackgroundPairAt) {
@@ -1298,9 +1402,13 @@ async function pollSearchStatus() {
       clearTimeout(searchBannerTimer);
       searchBannerTimer = setTimeout(() => { banner.hidden = true; }, 10000);
     }
-    if (!el('panel-cache').hidden) refreshStatus();
+    // O diagnóstico completo já inclui a ocupação do cache.
     lastBackgroundPairAt = current;
-  } catch { /* The panel remains usable while the server is unavailable. */ }
+  } catch {
+    el('server-status').dataset.online = 'false';
+    el('server-status').querySelector('span').textContent = 'Sem resposta';
+    document.querySelectorAll('.pulse b').forEach(item => item.textContent = '—');
+   }
   finally { polling = false; }
 }
 function syncStatusPolling() {
@@ -1313,6 +1421,7 @@ document.addEventListener('visibilitychange', syncStatusPolling);
 
 api().then(data => {
   links = data.links;
+  savedTempDir = data.tempDirPath || '';
   const lanHost = new URL(links.lan).hostname;
   const ping = new URL('/ping', links.lan);
   if (/^\d+\.\d+\.\d+\.\d+$/.test(lanHost) && !lanHost.startsWith('127.')) {

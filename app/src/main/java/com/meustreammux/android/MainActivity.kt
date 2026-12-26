@@ -35,13 +35,13 @@ class MainActivity : Activity() {
     private var checkingEngine = false
     private var launchError: String? = null
     private var panelPort = 0
-    private val appBackground = Color.rgb(9, 14, 23)
-    private val surface = Color.rgb(17, 27, 43)
-    private val border = Color.rgb(40, 57, 82)
-    private val textForegroundColor = Color.rgb(237, 244, 255)
-    private val muted = Color.rgb(164, 181, 203)
-    private val accent = Color.rgb(101, 221, 255)
-    private val mint = Color.rgb(137, 240, 185)
+    private val appBackground = Color.rgb(6, 8, 12)
+    private val surface = Color.rgb(17, 24, 31)
+    private val border = Color.rgb(36, 51, 47)
+    private val textForegroundColor = Color.rgb(241, 245, 249)
+    private val muted = Color.rgb(148, 163, 184)
+    private val accent = Color.rgb(52, 211, 153)
+    private val mint = Color.rgb(52, 211, 153)
     private lateinit var home: ScrollView
     private lateinit var configuration: LinearLayout
     private lateinit var closeConfig: Button
@@ -90,7 +90,7 @@ class MainActivity : Activity() {
 
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(20), dp(20), dp(24))
+            setPadding(dp(16), dp(14), dp(16), dp(24))
         }
         home = ScrollView(this).apply {
             isFillViewport = true
@@ -105,9 +105,9 @@ class MainActivity : Activity() {
             background = rounded(surface, dp(18), border)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        heading.addView(logo, LinearLayout.LayoutParams(dp(76), dp(76)).apply { marginEnd = dp(14) })
+        heading.addView(logo, LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(14) })
         val identity = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        identity.addView(label("MeuStreamMux", 26).apply { setTypeface(null, Typeface.BOLD) })
+        identity.addView(label("MeuStreamMux", 22).apply { setTypeface(null, Typeface.BOLD) })
         identity.addView(label("Dual-Stream 4K • Áudio PT-BR", 13, muted))
         status = label("Parado", 12).apply {
             setPadding(dp(10), dp(5), dp(10), dp(5))
@@ -116,16 +116,13 @@ class MainActivity : Activity() {
         identity.addView(status, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(5) })
         heading.addView(identity, LinearLayout.LayoutParams(0, -2, 1f))
         controls.addView(heading)
-        toggle = button(controls, "Ligar Servidor", primary = true) { toggleServer() }
-        updateBtn = button(controls, "Atualizar App", primary = true) { openUpdateUrl() }.apply { visibility = View.GONE }
-        checkAppUpdate()
-
         val checklist = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(surface, dp(16), border)
+            background = rounded(Color.argb(224, 17, 24, 31), dp(20), border)
             setPadding(dp(16), dp(13), dp(16), dp(13))
         }
-        checklist.addView(label("Prontidão", 16).apply { setTypeface(null, Typeface.BOLD) })
+        checklist.addView(label("Servidor", 18).apply { setTypeface(null, Typeface.BOLD) })
+        toggle = button(checklist, "Ligar Servidor", primary = true) { toggleServer() }
         motor = label("", 14).also { checklist.addView(it) }
         network = label("", 14).also { checklist.addView(it) }
         checklist.addView(label("Na 1ª busca no Nuvio, aguarde ~20s e toque em atualizar (↻)", 13, muted))
@@ -134,9 +131,19 @@ class MainActivity : Activity() {
         })
         controls.addView(checklist, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
-        copyHere = button(controls, "Copiar Link Local (127.0.0.1)") { copy(localLink) }
-        copyLan = button(controls, "Copiar Link de Rede (Wi-Fi)") { copy(lanLink) }
-        config = button(controls, "Abrir Painel de Configurações") { showConfiguration() }
+        config = button(controls, "Abrir configurações", primary = true) { showConfiguration() }
+        val connections = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Color.argb(224, 17, 24, 31), dp(20), border)
+            setPadding(dp(16), dp(14), dp(16), dp(16))
+            addView(label("Conexões", 18).apply { setTypeface(null, Typeface.BOLD) })
+        }
+        controls.addView(connections, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
+        copyHere = button(connections, "Copiar Link Local (127.0.0.1)") { copy(localLink) }
+        copyLan = button(connections, "Copiar Link de Rede (Wi-Fi)") { copy(lanLink) }
+        updateBtn = button(controls, "Atualizar App", primary = true) { openUpdateUrl() }.apply { visibility = View.GONE }
+        checkAppUpdate()
+
         button(controls, "Otimização de bateria (opcional)") { requestBatteryExemption() }
 
         logToggle = button(controls, "Últimos Logs do Servidor  ▾") {
@@ -432,17 +439,17 @@ class MainActivity : Activity() {
     private fun button(parent: LinearLayout, value: String, primary: Boolean = false, action: () -> Unit) = Button(this).apply {
         text = value
         isAllCaps = false
-        minHeight = dp(if (primary) 54 else 46)
+        minHeight = dp(if (primary) 56 else 48)
         setPadding(dp(14), dp(10), dp(14), dp(10))
-        val fill = if (primary) Color.rgb(25, 89, 205) else surface
+        val fill = if (primary) Color.rgb(16, 185, 129) else surface
         background = StateListDrawable().apply {
             addState(intArrayOf(-android.R.attr.state_enabled), rounded(appBackground, dp(12), border))
-            addState(intArrayOf(android.R.attr.state_pressed), rounded(Color.rgb(24, 65, 113), dp(12), accent))
-            addState(intArrayOf(android.R.attr.state_focused), rounded(fill, dp(12), accent))
+            addState(intArrayOf(android.R.attr.state_pressed), rounded(if (primary) mint else Color.rgb(27, 72, 61), dp(12), accent))
+            addState(intArrayOf(android.R.attr.state_focused), rounded(if (primary) mint else Color.rgb(27, 72, 61), dp(12), accent))
             addState(intArrayOf(), rounded(fill, dp(12), border))
         }
         setTextColor(ColorStateList(
-            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(muted, textForegroundColor)
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(muted, if (primary) appBackground else textForegroundColor)
         ))
         setOnClickListener { action() }
         parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })

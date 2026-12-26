@@ -1,5 +1,7 @@
 name: Build Android APK
 on:
+  push:
+    tags: [ "v1.6.2" ]
   workflow_dispatch:
     inputs:
       architecture:
@@ -24,7 +26,7 @@ jobs:
     timeout-minutes: 25
     env:
       MUX_ARCHITECTURE: ${{ inputs.architecture || 'universal' }}
-      MUX_DISTRIBUTION: ${{ inputs.distribution || 'preview' }}
+      MUX_DISTRIBUTION: ${{ github.event_name == 'push' && 'release' || inputs.distribution || 'preview' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -34,6 +36,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK 34
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate embedded server and panel
+        run: node scripts/check-engine.cjs
       - name: Install ELF tools
         run: |
           sudo apt-get update
@@ -43,10 +53,10 @@ jobs:
       - name: Assemble and verify APK
         id: build
         env:
-          MUX_RELEASE_KEYSTORE_BASE64: ${{ inputs.distribution == 'release' && secrets.MUX_RELEASE_KEYSTORE_BASE64 || '' }}
-          MUX_RELEASE_STORE_PASSWORD: ${{ inputs.distribution == 'release' && secrets.MUX_RELEASE_STORE_PASSWORD || '' }}
-          MUX_RELEASE_KEY_ALIAS: ${{ inputs.distribution == 'release' && secrets.MUX_RELEASE_KEY_ALIAS || '' }}
-          MUX_RELEASE_KEY_PASSWORD: ${{ inputs.distribution == 'release' && secrets.MUX_RELEASE_KEY_PASSWORD || '' }}
+          MUX_RELEASE_KEYSTORE_BASE64: ${{ env.MUX_DISTRIBUTION == 'release' && secrets.MUX_RELEASE_KEYSTORE_BASE64 || '' }}
+          MUX_RELEASE_STORE_PASSWORD: ${{ env.MUX_DISTRIBUTION == 'release' && secrets.MUX_RELEASE_STORE_PASSWORD || '' }}
+          MUX_RELEASE_KEY_ALIAS: ${{ env.MUX_DISTRIBUTION == 'release' && secrets.MUX_RELEASE_KEY_ALIAS || '' }}
+          MUX_RELEASE_KEY_PASSWORD: ${{ env.MUX_DISTRIBUTION == 'release' && secrets.MUX_RELEASE_KEY_PASSWORD || '' }}
         run: |
           set -euo pipefail
           suffix=arm64
@@ -69,6 +79,10 @@ jobs:
             suffix="$suffix-preview"
           fi
           unzip -Z1 "$apk" > "$RUNNER_TEMP/mux-apk-entries.txt"
+          if grep -Ei '^assets/.*(config\.local\.json|audio-sync-cache\.json|probe-cache\.json|vocal-telemetry\.json|playback-telemetry\.json)' "$RUNNER_TEMP/mux-apk-entries.txt"; then
+            echo "Private runtime data found in APK"
+            exit 1
+          fi
           abis=(arm64-v8a)
           if [[ "$MUX_ARCHITECTURE" == universal ]]; then abis+=(armeabi-v7a); fi
           for abi in "${abis[@]}"; do
@@ -85,6 +99,7 @@ jobs:
           fi
           version="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)"
           test -n "$version"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
           output="MeuStreamMux-v$version-$suffix.apk"
           cp "$apk" "$output"
           sha256sum "$output" > "$output.sha256"
@@ -97,3 +112,26 @@ jobs:
             ${{ steps.build.outputs.apk }}
             ${{ steps.build.outputs.apk }}.sha256
           if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.6.2'
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: MeuStreamMux-v1.6.2-universal.apk
+          path: dist
+      - name: Publish signed Android release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk=MeuStreamMux-v1.6.2-universal.apk
+          (cd dist && sha256sum -c "$apk.sha256")
+          gh release create "$GITHUB_REF_NAME" "dist/$apk" "dist/$apk.sha256" --verify-tag --title "MeuStreamMux Android $GITHUB_REF_NAME" --notes-file releases/v1.6.2.md

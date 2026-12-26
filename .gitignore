@@ -1,0 +1,22 @@
+.gradle/
+**/build/
+local.properties
+app/src/main/jniLibs/
+app/src/main/assets/termux-notices/
+app/src/main/assets/termux-runtime/
+*.apk
+*.jks
+*.keystore
+*.p12
+!app/signing/preview.p12
+
+# Local audit backup and generated private engine data
+audit-backup/
+**/config.local.json
+**/audio-sync-cache.json
+**/probe-cache.json
+**/vocal-telemetry.json
+**/playback-telemetry.json
+
+**/build-*/
+*.bundle
