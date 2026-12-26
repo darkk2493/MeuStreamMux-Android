@@ -1,4 +1,4 @@
-<p align="center"><img src="./logo.svg" alt="MeuStreamMux logo" width="96"></p>
+<p align="center"><img src="./logo.png" alt="MeuStreamMux logo" width="96"></p>
 
 <h1 align="center">MeuStreamMux</h1>
 
