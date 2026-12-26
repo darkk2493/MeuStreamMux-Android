@@ -1,8 +1,8 @@
-<p align="center"><img src="./logo.png" alt="MeuStreamMux logo" width="96"></p>
+<p align="center"><img src="./logo.svg" alt="MeuStreamMux logo" width="96"></p>
 
 <h1 align="center">MeuStreamMux</h1>
 
-<p align="center">Local Real-Time Media Remuxing &amp; Voice Activity Detection (VAD) Audio Synchronization Engine for Android TV, Fire TV &amp; Android</p>
+<p align="center">Android v1.6.2 · Local HLS streaming and adaptive audio synchronization</p>
 
 <p align="center">
   <img alt="Node.js runtime" src="https://img.shields.io/badge/Node.js-Runtime-339933?style=flat-square&amp;logo=nodedotjs&amp;logoColor=white">
@@ -15,22 +15,24 @@
 
 ## Technical overview
 
-MeuStreamMux runs a local **Node.js** media service on the Android device. The bundled **FFprobe** inspects the inputs and **FFmpeg** analyzes audio samples and produces HLS playlists and segments on demand. A player can connect on the same device or over the local network.
+**MeuStreamMux v1.6.2** runs a Node.js server on Android 8.0 or later. FFprobe identifies tracks, durations and frame rates. FFmpeg analyzes speech and packages the selected video and audio as HLS. You can use a player on the same device or another device on your home network.
 
 | Feature | How it works |
 | --- | --- |
-| **External audio synchronization** | The engine filters audio samples from both tracks to **300–3,000 Hz**. Adaptive voice activity detection (VAD) identifies speech and silence, downweights windows with little usable speech, and compares speech patterns across several points to estimate the audio offset. |
-| **Incompatible cut detection** | If windows produce conflicting offsets, the engine can flag the pair as incompatible and withhold automatic alignment. |
-| **On-demand HLS remuxing** | Direct remuxing packages the selected tracks into HLS. FFmpeg copies the compressed video stream with `-c:v copy` and processes the audio as needed. |
-| **Keyframe seek and resume** | The direct remux path places `-ss` before the FFmpeg input and uses a video keyframe as the restart point. When the total duration is available, the server provides it to compatible players through `X-Stream-Duration-Ms` and `#EXT-X-TOTAL-DURATION`. |
-| **Extended pause** | A **15-minute inactivity window** keeps the HLS session available during a pause. |
-| **LAN configuration** | The responsive `/configure` panel is available from a browser on the same network at `http://<DEVICE_IP>:7000/configure` by default. |
+| **Background discovery** | The first response has a 9.5-second deadline. The server can keep looking for sources and start checking eligible pairs before discovery finishes. Refresh the player’s list if it does not update automatically. |
+| **A → B → C queue** | **A** tries the best external match for each video without native or confirmed audio, prioritizing newly eligible 4K video. **B** favors missing providers, formats and releases. **C** checks alternate dubs, videos with native audio and retries. |
+| **Reading the list** | Confirmed external tracks appear first, with one per distinct video before alternate dubs. Native tracks are already in the video file. A yellow **Verificar** label means alignment is unconfirmed. A duration difference is not the measured delay. |
+| **Adaptive voice detection** | The standard analysis compares five 35-second windows in the 300–3,000 Hz band. The reference is checked first. Decoded silence can trigger a search for later dialogue. Two consecutive timeouts on the same input free the worker for another pair. Conflicting cuts can prevent alignment. |
+| **Timing and speed** | The complementary mode adds manual global and per-source offsets while preserving validated speed correction with `atempo`. In absolute mode, a manual adjustment overrides automatic correction. |
+| **Playback protection** | Up to two background checks can run without HLS, one during stable direct remux with enough buffer and resources, and none during startup or instability. These limits are independent of the screen count. |
+| **Cache and seeking** | The server checks renewed links and file identity before reusing probe data. HLS segments use private app storage. Direct remux prioritizes video stream copy. Compatible players can read the total duration when known. Seeking depends on the source, keyframes and player. |
 
 ## Quick installation
 
-1. On Fire TV or Android TV, open **Downloader by AFTVnews**, enter **`5098651`**, and install the APK. You can also open the [Downloader shortcut](https://aftv.news/5098651).
-2. To install from a browser, download the APK from [GitHub Releases](https://github.com/darkk2493/MeuStreamMux-Android/releases). Choose the **universal** build if you are unsure whether the device uses ARM64 or ARMv7. When prompted, allow the app that opened the APK to install it.
-3. Open **MeuStreamMux**, select **Ligar Servidor**, and open **Painel de Configurações**. To connect a player, copy the local manifest link for playback on the same device or the network link for playback on another device on the same LAN.
+1. Download the [v1.6.2 universal preview APK](https://github.com/darkk2493/MeuStreamMux-Android/releases/tag/v1.6.2-preview) for ARM64 or ARMv7. To update an existing installation, match its package ID and signing key.
+2. On the Android host, select **Ligar Servidor** and **Abrir configurações**. In the **Obsidian & Emerald** panel, add your manifest URLs under **Fontes**, test active sources and save. Use **Qualidade** for resolution, language and audio timing.
+3. In **TV e Links**, copy the local link for the same device or use the network link or QR code for another player. Keep these links private. This tab also supports JSON export and import, including pasted JSON. **Sistema** shows diagnostics and cache usage.
+4. Keep the host running. For Fire TV Stick, follow the panel recommendation and run the [Windows server](https://github.com/darkk2493/MeuStreamMux-Windows) on a PC, using the Stick for playback.
 
 ## Ecosystem and community forks
 
@@ -42,28 +44,32 @@ MeuStreamMux runs a local **Node.js** media service on the Android device. The b
 
 ## Visão geral técnica
 
-O MeuStreamMux executa um serviço de mídia em **Node.js** no próprio dispositivo Android. O **FFprobe** identifica as faixas e suas durações, e o **FFmpeg** analisa amostras de áudio e gera playlists e segmentos HLS sob demanda. O player pode se conectar no mesmo aparelho ou pela rede local.
+O **MeuStreamMux v1.6.2** executa um servidor Node.js no Android 8.0 ou superior. O FFprobe identifica faixas, durações e taxas de quadros. O FFmpeg analisa a fala e entrega o vídeo e o áudio selecionados por HLS. O player pode estar no próprio aparelho ou em outro dispositivo da rede doméstica.
 
 | Recurso | Como funciona |
 | --- | --- |
-| **Sincronização de áudio externo** | O motor filtra amostras das duas faixas entre **300 e 3.000 Hz**. A detecção adaptativa de atividade vocal (VAD) distingue fala de silêncio, reduz o peso de trechos com pouca fala útil e compara vários pontos para estimar o deslocamento do áudio. |
-| **Proteção contra cortes incompatíveis** | Quando trechos apontam deslocamentos conflitantes, o motor pode sinalizar a incompatibilidade e deixar de aplicar o ajuste automático. |
-| **Remux HLS sob demanda** | O FFmpeg empacota as faixas selecionadas em HLS, copia o vídeo comprimido com `-c:v copy`, sem recodificá-lo, e processa o áudio quando necessário. |
-| **Retomada por quadro-chave** | No remux direto, o FFmpeg recebe `-ss` antes da entrada e usa um quadro-chave como ponto de retomada. Quando disponível, a duração total é enviada aos players compatíveis em `X-Stream-Duration-Ms` e `#EXT-X-TOTAL-DURATION`. |
-| **Pausa estendida** | A sessão HLS permanece disponível durante uma janela de **15 minutos de inatividade**. |
-| **Painel na rede local** | A interface responsiva fica em `http://<IP_DO_APARELHO>:7000/configure` por padrão e pode ser aberta pelo navegador de outro aparelho na mesma rede. |
+| **Busca em segundo plano** | A primeira resposta tem prazo de 9,5 segundos. O servidor pode continuar buscando fontes e iniciar a análise dos pares elegíveis antes de a busca terminar. Atualize a lista do player se ela não mudar sozinha. |
+| **Fila A → B → C** | **A** testa a melhor externa por vídeo sem áudio nativo ou confirmado e prioriza novos 4K elegíveis. **B** busca variedade de provedores, formatos e edições. **C** verifica dublagens alternativas, vídeos com nativo e retentativas. |
+| **Leitura da lista** | As externas confirmadas aparecem primeiro, uma por vídeo distinto antes das alternativas. O áudio nativo já faz parte do arquivo. O aviso amarelo **Verificar** indica sincronia pendente. A diferença de duração não representa o atraso medido. |
+| **Detecção vocal adaptativa** | A análise padrão compara cinco janelas de 35 segundos entre 300 e 3.000 Hz. A referência é verificada primeiro. Silêncio decodificado pode levar à busca de fala mais adiante. Dois timeouts seguidos na mesma entrada liberam a vaga para outro par. Cortes conflitantes podem impedir a confirmação. |
+| **Atraso e velocidade** | O modo complementar soma os ajustes manuais global e por fonte e preserva a correção de velocidade validada com `atempo`. No modo absoluto, o ajuste manual substitui a correção automática. |
+| **Proteção da reprodução** | O servidor permite até duas análises em segundo plano sem HLS, uma durante remux direto estável com reserva e recursos suficientes e nenhuma na abertura ou sob instabilidade. Esses limites são independentes do número de telas. |
+| **Cache e navegação** | O servidor verifica links renovados e a identidade do arquivo antes de reutilizar sondagens. Os segmentos HLS ficam na pasta privada do app. O remux direto prioriza copiar o vídeo. Players compatíveis recebem a duração total quando disponível. A navegação depende da fonte, dos quadros-chave e do player. |
 
 ## Instalação rápida
 
-1. Na Fire TV ou Android TV, abra o **Downloader by AFTVnews**, digite **`5098651`** e instale o APK. Você também pode abrir o [atalho do Downloader](https://aftv.news/5098651).
-2. Pelo navegador, baixe o APK em [GitHub Releases](https://github.com/darkk2493/MeuStreamMux-Android/releases). Escolha a versão **universal** se tiver dúvida entre ARM64 e ARMv7. Se o Android solicitar, autorize a instalação pelo aplicativo que abriu o APK.
-3. Abra o **MeuStreamMux**, toque em **Ligar Servidor** e acesse o **Painel de Configurações**. Para conectar o player, copie o link local do manifesto se estiver no mesmo aparelho ou o link de rede se estiver em outro dispositivo da mesma rede.
+1. Baixe o [APK universal da prévia v1.6.2](https://github.com/darkk2493/MeuStreamMux-Android/releases/tag/v1.6.2-preview) para ARM64 ou ARMv7. Para atualizar uma instalação, mantenha o mesmo identificador de pacote e a mesma assinatura.
+2. No aparelho Android que será o servidor, toque em **Ligar Servidor** e **Abrir configurações**. Em **Fontes** no painel **Obsidian & Emerald**, adicione os manifests, teste as fontes ativas e salve. Em **Qualidade**, ajuste resolução, idioma e sincronia.
+3. Em **TV e Links**, copie o link local para o próprio aparelho ou use o link de rede ou QR Code para outro player. Mantenha esses dados privados. A aba também permite exportar e importar JSON, inclusive colando o texto. **Sistema** mostra diagnósticos e uso do cache.
+4. Mantenha o servidor ligado. Para o Fire TV Stick, siga a recomendação do painel e rode o [servidor Windows](https://github.com/darkk2493/MeuStreamMux-Windows) no PC, usando o Stick para reprodução.
 
 ## Build
 
 O workflow [Build Android APK](./.github/workflows/build-apk.yml) gera APKs `universal` (ARM64 e ARMv7) ou `arm64-v8a`. Use **Actions → Build Android APK → Run workflow**. O canal padrão `preview` usa o pacote `com.meustreammux.android.preview`. O canal `release` usa o pacote `com.meustreammux.android` e exige a assinatura do mantenedor. Para atualizar uma instalação existente, mantenha o mesmo ID de pacote e a mesma assinatura.
 
-Para compilar localmente no Linux, use JDK 17, Android SDK 34, Gradle 8.7, APT, GnuPG, Python 3.10+, binutils e patchelf. Para gerar um APK de teste universal, execute:
+A execução manual de `preview` universal na `main` publica a prévia. O envio da tag `v1.6.2` aciona a distribuição oficial.
+
+Para compilar localmente no Linux, use JDK 17, Android SDK 34, Gradle 8.7, APT, GnuPG, Python 3.10+, binutils e patchelf. Os comandos abaixo geram um APK de teste universal.
 
 ```bash
 bash scripts/fetch-runtime.sh universal
