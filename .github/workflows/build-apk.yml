@@ -37,6 +37,8 @@ jobs:
         with:
           gradle-version: '8.7'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Install Android SDK 34
         run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
       - uses: actions/setup-node@v4
@@ -112,6 +114,37 @@ jobs:
             ${{ steps.build.outputs.apk }}
             ${{ steps.build.outputs.apk }}.sha256
           if-no-files-found: error
+
+  publish-preview:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.distribution == 'preview' && inputs.architecture == 'universal'
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MeuStreamMux-v1.6.2-universal-preview.apk
+          path: dist
+      - name: Publish verified universal Preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd dist
+          apk=MeuStreamMux-v1.6.2-universal-preview.apk
+          tag=v1.6.2-preview
+          sha256sum -c "$apk.sha256"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            test "$(gh release view "$tag" --json isPrerelease --jq .isPrerelease)" = true
+            test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+            gh release upload "$tag" "$apk" "$apk.sha256" --clobber
+          else
+            gh release create "$tag" "$apk" "$apk.sha256" --target "$GITHUB_SHA" --prerelease \
+              --title "MeuStreamMux Android v1.6.2 Preview" \
+              --notes "APK universal de testes para ARM64 e ARMv7, assinado com o certificado Preview da v1.6.1. Inclui fila A/B/C, sincronia vocal adaptativa e controle de carga 2/1/0."
+          fi
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/tags/v1.6.2'
